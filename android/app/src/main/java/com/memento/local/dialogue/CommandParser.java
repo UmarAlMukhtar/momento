@@ -69,7 +69,7 @@ public final class CommandParser {
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern TEACH_THIS_IS = Pattern.compile(
-            "^(?:this\\s+is|call\\s+this|name\\s+this|teach(?:\\s+a)?(?:\\s+place)?|add(?:\\s+a)?(?:\\s+(?:place|room|location|home|furniture|container|landmark))?)\\s+(.+?)[.!]*$",
+            "^(?:this(?:\\s+place)?\\s+is|call\\s+this|name\\s+this|teach(?:\\s+a)?(?:\\s+place)?|add(?:\\s+a)?(?:\\s+(?:place|room|location|home|furniture|container|landmark))?)\\s+(.+?)[.!]*$",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern PARENT_SPLIT = Pattern.compile(
@@ -84,8 +84,11 @@ public final class CommandParser {
             "^(?:remember(?:\\s+that)?\\s+)?(?:i\\s+(?:left|put|placed|kept|stored|set)\\s+|(?:my|the)\\s+)?(.+?)\\s+(?:(?:is|are)\\s+)?(here|right\\s+here|there|over\\s+there)[.!]*$",
             Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern PRONOUN = Pattern.compile(
+            "^(?:i|you|he|she|we|they|it|this|that|these|those|im|youre|hes|shes|were|theyre|its|thats)$");
+
     private static final Pattern NON_OBJECT_TELEGRAPHIC = Pattern.compile(
-            "^(?:i|you|we|they|it|this|that|what|who|why|how|when|where|come|stay|sit|stand|look|wait|stop|cancel|bye|hello|hi|hey|ok|okay|yes|no)$",
+            "^(?:what|who|why|how|when|where|come|stay|sit|stand|look|wait|stop|cancel|bye|hello|hi|hey|ok|okay|yes|no)$",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern REMEMBER_MISSING_LOC = Pattern.compile(
@@ -126,6 +129,9 @@ public final class CommandParser {
         if (deictic.matches()) {
             String obj = cleanObjectPhrase(deictic.group(1));
             String deicticWord = TextNorm.normalize(deictic.group(2));
+            if (PRONOUN.matcher(TextNorm.normalize(obj)).matches()) {
+                return ParsedCommand.remember(null, deicticWord, true, false);
+            }
             if (!obj.isEmpty() && !NON_OBJECT_TELEGRAPHIC.matcher(obj).matches()) {
                 return ParsedCommand.remember(obj, deicticWord, true, false);
             }
@@ -154,7 +160,7 @@ public final class CommandParser {
                 String obj = cleanObjectPhrase(rawObj);
                 String loc = TextNorm.stripPossessive(rawLoc);
                 boolean isHere = loc.equalsIgnoreCase("here") || loc.equalsIgnoreCase("there");
-                if (!obj.isEmpty() && !loc.isEmpty()) {
+                if (!obj.isEmpty() && !loc.isEmpty() && !PRONOUN.matcher(TextNorm.normalize(obj)).matches()) {
                     return ParsedCommand.remember(obj, loc, isHere, false);
                 }
             }
@@ -164,12 +170,22 @@ public final class CommandParser {
         Matcher missingLoc = REMEMBER_MISSING_LOC.matcher(text);
         if (missingLoc.matches()) {
             String obj = cleanObjectPhrase(missingLoc.group(1));
-            if (!obj.isEmpty()) {
+            if (!obj.isEmpty() && !PRONOUN.matcher(TextNorm.normalize(obj)).matches()) {
                 return ParsedCommand.remember(obj, null, false, true);
             }
         }
 
         return ParsedCommand.unknown();
+    }
+
+    static String placementItemAnswer(String text) {
+        ParsedCommand parsed = parse(text);
+        String item = parsed.kind == IntentKind.REMEMBER && parsed.deicticHere
+                ? parsed.objectPhrase : parsed.kind == IntentKind.UNKNOWN ? cleanObjectPhrase(text) : null;
+        String normalized = TextNorm.normalize(item);
+        if (normalized.isEmpty() || PRONOUN.matcher(normalized).matches()
+                || NON_OBJECT_TELEGRAPHIC.matcher(normalized).matches()) return "";
+        return item;
     }
 
     /** Parses a place-name utterance inside focused Teach mode (accepts bare "Study Table" too). */

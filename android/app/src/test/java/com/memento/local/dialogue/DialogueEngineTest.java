@@ -61,7 +61,7 @@ public class DialogueEngineTest {
 
     /**
      * Exact 5-step hands-free APK demo cycle across 3 separate wake/close/reopen sessions:
-     * 1) Wake 1 -> "This is my study table" -> saves once, sets active place, rearms mic for goodbye.
+     * 1) Wake 1 -> "This place is my study table" -> saves once, sets active place, rearms mic for goodbye.
      * 2) "OK, bye Nova" -> FAREWELL_CLOSE, keeps saved place + 10-min active context.
      * 3) Wake 2 (reopened 3 min later) -> exact telegraphic "keys here" -> saves once at Study Table,
      *    stale duplicate callback produces zero extra entry, rearms mic for goodbye.
@@ -77,12 +77,12 @@ public class DialogueEngineTest {
 
         long t0 = 1_000_000L;
 
-        // === STEP 1: Wake 1 -> "This is my study table" ===
+        // === STEP 1: Wake 1 -> "This place is my study table" ===
         DialogueEngine.State wake1 = DialogueEngine.createInitialState("Nova", null, 0L, true);
         DialogueEngine.Transition teachTr = DialogueEngine.handleUtterance(
                 wake1,
                 new MemoryModels.MemorySnapshot(locs, objs, pls),
-                "This is my study table",
+                "This place is my study table",
                 DialogueEngine.Source.VOICE, false, false,
                 wake1.turnId, t0, false, "Nova");
 
@@ -216,6 +216,78 @@ public class DialogueEngineTest {
     }
 
     @Test
+    public void voicedFarewellAcceptsExactVoskHomophonesForCurrentName() {
+        MemoryModels.MemorySnapshot data = uniquePlaceSnapshot();
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-study", 500L, true);
+        for (String text : Arrays.asList("okay by nova", "by nova", "ok by nova", "OK, bye Nova")) {
+            DialogueEngine.Transition result = DialogueEngine.handleUtterance(
+                    state, data, text, DialogueEngine.Source.VOICE, false, false,
+                    state.turnId, 1_000L, false, "Nova");
+            assertEquals(text, DialogueEngine.EffectKind.FAREWELL_CLOSE, result.effect.kind);
+            assertEquals("loc-study", result.state.activePlaceId);
+        }
+        for (String text : Arrays.asList("okay by Mira", "by Nova in the bedroom", "the lamp is by Nova")) {
+            DialogueEngine.Transition result = DialogueEngine.handleUtterance(
+                    state, data, text, DialogueEngine.Source.VOICE, false, false,
+                    state.turnId, 1_000L, false, "Nova");
+            assertFalse(text, result.effect.kind == DialogueEngine.EffectKind.FAREWELL_CLOSE);
+        }
+    }
+
+    @Test
+    public void ambiguousDeicticPlacementAsksForItemOnceWithoutGuessing() {
+        MemoryModels.MemorySnapshot data = uniquePlaceSnapshot();
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-study", 500L, true);
+        for (String text : Arrays.asList("he's here", "hes here", "it is here")) {
+            DialogueEngine.Transition prompt = DialogueEngine.handleUtterance(
+                    state, data, text, DialogueEngine.Source.VOICE, false, false,
+                    state.turnId, 1_000L, false, "Nova");
+            assertEquals(DialogueEngine.EffectKind.SPEAK, prompt.effect.kind);
+            assertEquals("Which item did you put here?", prompt.effect.speakText);
+            assertEquals("loc-study", prompt.state.activePlaceId);
+            assertNull(prompt.state.proposal);
+
+            DialogueEngine.Transition named = DialogueEngine.handleUtterance(
+                    prompt.state, data, "my keys", DialogueEngine.Source.VOICE, false, false,
+                    prompt.state.turnId, 2_000L, false, "Nova");
+            assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, named.effect.kind);
+            assertEquals("Keys", named.effect.proposal.objectName);
+            assertEquals("loc-study", named.effect.proposal.locationId);
+
+            for (String answer : Arrays.asList("don't know", "it is here")) {
+                DialogueEngine.Transition skipped = DialogueEngine.handleUtterance(
+                        prompt.state, data, answer, DialogueEngine.Source.VOICE, false, false,
+                        prompt.state.turnId, 2_000L, false, "Nova");
+                assertNull(skipped.state.followUp);
+                assertNull(skipped.effect.proposal);
+                assertEquals("loc-study", skipped.state.activePlaceId);
+            }
+        }
+    }
+
+    @Test
+    public void plainTeachWorksOnFreshInstallAndUnregisteredParentPrompts() {
+        MemoryModels.MemorySnapshot empty = new MemoryModels.MemorySnapshot(
+                Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", null, 0L, true);
+
+        DialogueEngine.Transition plain = DialogueEngine.handleUtterance(
+                state, empty, "This is my study table",
+                DialogueEngine.Source.TYPED, false, false, state.turnId, 1_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_TEACH, plain.effect.kind);
+        assertEquals("Study Table", plain.effect.proposal.placeName);
+        assertEquals(MemoryModels.LocationKind.FURNITURE, plain.effect.proposal.locationKind);
+
+        DialogueEngine.Transition nested = DialogueEngine.handleUtterance(
+                state, empty, "This is my study table in my bedroom",
+                DialogueEngine.Source.VOICE, false, false, state.turnId, 1_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.SPEAK, nested.effect.kind);
+        assertEquals(DialogueEngine.FollowUpKind.CLARIFY_PARENT, nested.state.followUp.kind);
+        assertEquals("Study Table", nested.state.followUp.pendingPlaceName);
+        assertNull(nested.state.proposal);
+    }
+
+    @Test
     public void explicitRememberAndTeachAuthorizeDirectlyWithRealUniqueParent() {
         MemoryModels.MemorySnapshot data = uniquePlaceSnapshot();
         DialogueEngine.State s0 = DialogueEngine.createInitialState("Nova", null, 0L, true);
@@ -232,11 +304,11 @@ public class DialogueEngineTest {
 
         // Nested teach with real unique parent -> direct COMMIT_TEACH
         DialogueEngine.Transition nested = DialogueEngine.handleUtterance(
-                s0, data, "This is my nightstand in my bedroom",
+                s0, data, "This is my study table in my bedroom",
                 DialogueEngine.Source.VOICE, false, false,
                 s0.turnId, 2_000L, false, "Nova");
         assertEquals(DialogueEngine.EffectKind.COMMIT_TEACH, nested.effect.kind);
-        assertEquals("Nightstand", nested.effect.proposal.placeName);
+        assertEquals("Study Table", nested.effect.proposal.placeName);
         assertEquals("loc-bedroom", nested.effect.proposal.parentId);
         assertEquals("Bedroom", nested.effect.proposal.parentPath);
 
@@ -362,7 +434,7 @@ public class DialogueEngineTest {
         assertEquals("loc-bed-table", resolved.effect.proposal.locationId);
 
         // Path B: abandon cleanly on "I don't know", "skip", or "stop"
-        for (String cancel : Arrays.asList("I don't know", "skip", "stop")) {
+        for (String cancel : Arrays.asList("I don't know", "don't know", "skip", "stop")) {
             DialogueEngine.Transition abandoned = DialogueEngine.handleUtterance(
                     t1.state, data, cancel,
                     DialogueEngine.Source.VOICE, false, false,

@@ -57,7 +57,7 @@ public final class DialogueEngine {
     }
 
     public enum FollowUpKind {
-        CLARIFY_LOCATION, CLARIFY_PARENT, CLARIFY_RECALL_OBJECT
+        CLARIFY_LOCATION, CLARIFY_PARENT, CLARIFY_RECALL_OBJECT, CLARIFY_PLACEMENT_ITEM
     }
 
     public enum EffectKind {
@@ -527,7 +527,7 @@ public final class DialogueEngine {
 
         // 2. Explicit farewell ("OK, bye Nova" / "okay bye Nova" / "bye Nova") works in ANY active phase.
         // Never treated as a command or data; discards pending follow-up without mutating saved data.
-        if (WakeMatcher.isFarewellUtterance(text, state.wakeName)) {
+        if (isFarewell(text, state.wakeName, source)) {
             int nextTurn = state.turnId + 1;
             State closed = new State(
                     Phase.IDLE, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
@@ -583,7 +583,7 @@ public final class DialogueEngine {
 
         // 6. Bounded single follow-up phase (MAX 1 follow-up; never loops!).
         if (state.phase == Phase.FOLLOWUP && state.followUp != null) {
-            return resolveFollowUp(state, data, text);
+            return resolveFollowUp(state, data, text, emittedAt);
         }
 
         // 7. Enforce bounded turns per foreground session.
@@ -613,7 +613,7 @@ public final class DialogueEngine {
         }
 
         String commandText = wake.matched ? wake.remainder : text;
-        if (WakeMatcher.isFarewellUtterance(commandText, state.wakeName)) {
+        if (isFarewell(commandText, state.wakeName, source)) {
             int nextTurn = state.turnId + 1;
             State closed = new State(
                     Phase.IDLE, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
@@ -666,6 +666,15 @@ public final class DialogueEngine {
         return new Transition(next, Effect.speak(help, canRearm, nextTurn));
     }
 
+    private static boolean isFarewell(String text, String wakeName, Source source) {
+        if (WakeMatcher.isFarewellUtterance(text, wakeName)) return true;
+        if (source != Source.VOICE) return false;
+        String normalized = TextNorm.normalize(text);
+        String signOff = "by " + TextNorm.normalize(wakeName);
+        return normalized.equals(signOff) || normalized.equals("ok " + signOff)
+                || normalized.equals("okay " + signOff);
+    }
+
     private static Transition handleTeachCommand(
             State state,
             MemoryModels.MemorySnapshot data,
@@ -714,6 +723,9 @@ public final class DialogueEngine {
             MemoryModels.MemorySnapshot data,
             CommandParser.ParsedCommand cmd,
             long nowEpochMs) {
+        if (cmd.objectPhrase == null) {
+            return askPlacementItem(state, data, nowEpochMs);
+        }
         List<MemoryModels.ObjectRecord> objMatches = findMatchingObjects(data, cmd.objectPhrase);
         String existingObjId = objMatches.size() == 1 ? objMatches.get(0).id : null;
         String displayObjName = objMatches.size() == 1 ? objMatches.get(0).name : cmd.objectPhrase;
@@ -768,6 +780,21 @@ public final class DialogueEngine {
                 existingObjId,
                 locMatches.isEmpty() ? data.locations : locMatches,
                 question);
+    }
+
+    private static Transition askPlacementItem(State state, MemoryModels.MemorySnapshot data, long nowEpochMs) {
+        boolean placeKnown = isActivePlaceValid(state, data, nowEpochMs);
+        String question = placeKnown ? "Which item did you put here?"
+                : "Choose an active place, then say which item you put there.";
+        if (!placeKnown) return abandon(state, question);
+        int nextTurn = state.turnId + 1;
+        FollowUp followUp = new FollowUp(FollowUpKind.CLARIFY_PLACEMENT_ITEM, question,
+                Collections.emptyList(), null, null, null, null, false);
+        State next = new State(Phase.FOLLOWUP, state.wakeName, state.activePlaceId,
+                state.activePlaceConfirmedAtMs, nextTurn, 0L, state.turnsUsed,
+                state.rearmAfterConversation, state.lastUtterance, question, question,
+                followUp, null, null, null, false);
+        return new Transition(next, Effect.speak(question, true, nextTurn));
     }
 
     private static Transition askClarifyLocation(
@@ -898,9 +925,19 @@ public final class DialogueEngine {
     private static Transition resolveFollowUp(
             State state,
             MemoryModels.MemorySnapshot data,
-            String answer) {
+            String answer,
+            long nowEpochMs) {
         FollowUp fu = state.followUp;
         String cleanAnswer = TextNorm.cleanName(answer);
+
+        if (fu.kind == FollowUpKind.CLARIFY_PLACEMENT_ITEM) {
+            String item = CommandParser.placementItemAnswer(cleanAnswer);
+            if (item.isEmpty() || !isActivePlaceValid(state, data, nowEpochMs)) {
+                return abandon(state, "No item was saved. Say the item and its place to try again.");
+            }
+            return handleRememberCommand(state, data, CommandParser.ParsedCommand.remember(item, "here", true, false),
+                    nowEpochMs);
+        }
 
         if (fu.kind == FollowUpKind.CLARIFY_PARENT) {
             String lower = cleanAnswer.toLowerCase(Locale.ROOT);
