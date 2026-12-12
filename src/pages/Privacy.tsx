@@ -264,7 +264,7 @@ export function Privacy() {
             <div>
               <p className="font-medium text-ink">Download a copy</p>
               <p className="text-sm text-ink-muted">
-                A local JSON file, created in this tab. Nothing is uploaded.
+                A JSON file created and downloaded in this tab.
               </p>
             </div>
             <button type="button" className="btn-secondary shrink-0" onClick={handleExport}>

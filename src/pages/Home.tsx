@@ -35,12 +35,11 @@ export function Home() {
         className="grid gap-7 wide:grid-cols-[1.02fr_0.98fr] wide:items-center wide:gap-14"
       >
         <div className="wide:py-5">
-          <p className="eyebrow">A private spatial memory</p>
           <h1
             id="home-title"
-            className="mt-3 max-w-[14ch] font-display text-[2.35rem] font-bold leading-[0.98] tracking-[-0.055em] text-ink sm:text-[3.3rem] wide:text-[3.15rem] xl:text-[4.35rem]"
+            className="max-w-[14ch] font-display text-[2.35rem] font-bold leading-[0.98] tracking-[-0.055em] text-ink sm:text-[3.3rem] wide:text-[3.15rem] xl:text-[4.35rem]"
           >
-            Remember where
+            Remember where{" "}
             <span className="block">you left it.</span>
           </h1>
           <p className="mt-5 max-w-[34rem] text-[1.02rem] leading-relaxed text-ink-muted sm:text-lg">
@@ -69,30 +68,98 @@ export function Home() {
             </Link>
             <span className="flex items-center gap-2 text-ink-muted">
               <ShieldIcon className="h-4 w-4 shrink-0 text-teal" />
-              No account. No uploads.
+              Stored in this browser.
             </span>
           </div>
         </div>
 
-        <figure className="overflow-hidden rounded-xl2 border border-paper-line bg-paper-raised shadow-lift">
-          <div className="relative">
-            <img
-              src="/images/study-table.webp"
-              alt="Illustrative photo of silver house keys resting on a cobalt notebook on a pale oak table"
-              className="aspect-[4/3] w-full object-cover"
-              width="1200"
-              height="900"
-              fetchPriority="high"
-            />
-            <span className="absolute left-3 top-3 rounded-full border border-white/60 bg-paper-raised/95 px-3 py-1.5 text-[0.68rem] font-bold uppercase tracking-[0.12em] text-ink-soft shadow-sm">
-              Illustrative example
-            </span>
+        {!ready ? (
+          <div className="card flex min-h-[18rem] items-center justify-center p-6 text-center">
+            <p className="muted" role="status">
+              Reading this browser’s memories…
+            </p>
           </div>
-          <figcaption className="border-t border-paper-line px-4 py-3 text-xs leading-relaxed text-ink-muted">
-            Silver keys on a cobalt notebook, pale oak. This is an illustration — not a saved
-            memory, a camera view or a live location.
-          </figcaption>
-        </figure>
+        ) : recent.length > 0 ? (
+          <aside
+            aria-labelledby="recent-preview-title"
+            className="card overflow-hidden shadow-lift"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-paper-line px-5 py-4">
+              <div>
+                <h2 id="recent-preview-title" className="section-title">
+                  Recently remembered
+                </h2>
+              </div>
+              <Link
+                to="/library"
+                className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-teal-deep hover:underline"
+              >
+                View all
+                <ArrowRightIcon className="h-4 w-4" />
+              </Link>
+            </div>
+            <ul className="divide-y divide-paper-line px-2">
+              {recent.map(({ object, placement, count }) => (
+                <li key={object.id}>
+                  <Link
+                    {...objectLink(object.id)}
+                    className="group flex min-h-[4.75rem] items-center gap-3 rounded-xl px-3"
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-teal-soft text-teal-deep">
+                      {placement!.photo ? (
+                        <img
+                          src={placement!.photo.dataUrl}
+                          alt={`User-confirmed photo for ${object.name}`}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <BoxIcon className="h-5 w-5" />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold text-ink group-hover:text-teal-deep">
+                        {object.name}
+                      </span>
+                      <span className="block truncate text-sm text-ink-muted">
+                        {locationPath(data.locations, placement!.locationId)}
+                      </span>
+                    </span>
+                    <span className="flex shrink-0 flex-col items-end gap-1 text-xs text-ink-faint">
+                      <span className="flex items-center gap-1">
+                        <ClockIcon className="h-3.5 w-3.5" />
+                        {formatRelative(placement!.recordedAt)}
+                      </span>
+                      {count > 1 ? <span>{count} placements</span> : null}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="border-t border-paper-line px-5 py-3 text-xs leading-relaxed text-ink-muted">
+              Confirmed placements from this browser. No illustration is shown while real
+              memories exist.
+            </p>
+          </aside>
+        ) : (
+          <figure className="overflow-hidden rounded-xl2 border border-paper-line bg-paper-raised shadow-lift">
+            <div className="relative">
+              <img
+                src="/images/study-table.webp"
+                alt="Illustrative photo of silver house keys resting on a cobalt notebook on a pale oak table"
+                className="aspect-[4/3] w-full object-cover"
+                width="1200"
+                height="900"
+                fetchPriority="high"
+              />
+            </div>
+            <figcaption className="border-t border-paper-line px-4 py-3 text-xs leading-relaxed text-ink-muted">
+              Example placement · Keys on a study table
+              <span className="sr-only">
+                . Illustrative example only; not a saved memory, camera view or live location.
+              </span>
+            </figcaption>
+          </figure>
+        )}
       </section>
 
       <section aria-labelledby="tools-title" className="wide:hidden">
@@ -128,8 +195,7 @@ export function Home() {
         <div className="card p-5 sm:p-6">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div>
-              <p className="eyebrow">On this device</p>
-              <h2 className="section-title mt-1">Recently remembered</h2>
+              <h2 className="section-title">Recently remembered</h2>
             </div>
             <Link
               to="/library"
@@ -195,8 +261,7 @@ export function Home() {
         </div>
 
         <div className="card p-5 sm:p-6">
-          <p className="eyebrow">Everyday tools</p>
-          <h2 className="section-title mt-1">Start from here</h2>
+          <h2 className="section-title">Start from here</h2>
           <div className="mt-4 grid gap-2">
             <Link
               to="/teach"

@@ -4,7 +4,7 @@
 
 Memento is a privacy-first spatial memory assistant built for TechX CogniCraft 2026. It helps people — especially neurodivergent people with cognitive or executive-function difficulties — keep track of where everyday objects were last placed. Teach it a room, tell it where your keys are, and ask later. Everything stays in your browser.
 
-The redesigned interface uses a persistent, familiar mobile shell with a top-left wordmark, a labelled Search shortcut and four safe-area tabs. At 900 px and wider it becomes a full-width editorial site with a horizontal header, split hero and functional workspace. The bundled photograph of silver keys on a cobalt notebook and pale oak is an illustration, not a saved memory or live view.
+The redesigned interface uses a persistent, familiar mobile shell with a top-left wordmark, a labelled Search shortcut and four safe-area tabs. At 900 px and wider it becomes a full-width editorial site with a horizontal header, a far-right Search action, split hero and functional workspace. The bundled photograph of silver keys on a cobalt notebook and pale oak is captioned “Example placement · Keys on a study table”; it appears only in the empty state and is not a saved memory or live view. Returning users see their real recent placements in that space instead.
 
 ![Memento desktop home](screenshots/redesign-desktop.png)
 
@@ -76,7 +76,7 @@ npx vite preview --host 127.0.0.1 --port 4173 &
 CHROME_PATH=/usr/bin/chromium BASE_URL=http://127.0.0.1:4173 npm run test:e2e
 ```
 
-`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The redesign runs passed 52 of 52 main acceptance checks, 15 of 15 voice checks and 60 of 60 responsive checks against fresh browser profiles, 70 Vitest checks in 8 files, 10 Python decoder/endpoint checks, and 45 of 45 production audit checks; see [DEVELOPMENT.md](DEVELOPMENT.md) for the results and the real-versus-synthetic evidence distinction.
+`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The redesign runs passed 52 of 52 main acceptance checks, 15 of 15 voice checks and 77 of 77 responsive checks against fresh browser profiles, 70 Vitest checks in 8 files, 10 Python decoder/endpoint checks, and 45 of 45 production audit checks; see [DEVELOPMENT.md](DEVELOPMENT.md) for the results and the real-versus-synthetic evidence distinction.
 
 ## Project structure
 

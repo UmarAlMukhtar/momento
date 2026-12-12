@@ -27,7 +27,6 @@ const desktopNav = [
   { to: "/", label: "Home", end: true },
   { to: "/teach", label: "Teach", end: false },
   { to: "/remember", label: "Remember", end: false },
-  { to: "/recall", label: "Recall", end: false },
   { to: "/library", label: "Library", end: false },
   { to: "/command", label: "Command", end: false },
   { to: "/privacy", label: "Privacy", end: false },
@@ -66,14 +65,14 @@ export function Layout() {
             </span>
           </NavLink>
 
-          <nav aria-label="Primary" className="hidden items-center gap-0.5 wide:flex">
+          <nav aria-label="Primary" className="hidden items-center gap-0 wide:flex">
             {desktopNav.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  `inline-flex min-h-11 items-center rounded-lg px-3 text-[0.84rem] font-semibold transition-colors ${
+                  `inline-flex min-h-11 items-center rounded-lg px-2.5 text-[0.8rem] font-semibold transition-colors xl:px-3 xl:text-[0.84rem] ${
                     isActive
                       ? "bg-teal-soft text-teal-deep"
                       : "text-ink-soft hover:bg-paper-sunken hover:text-ink"
@@ -84,6 +83,21 @@ export function Layout() {
               </NavLink>
             ))}
           </nav>
+
+          <NavLink
+            to="/recall"
+            aria-label="Search memories"
+            className={({ isActive }) =>
+              `hidden min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors wide:inline-flex ${
+                isActive
+                  ? "border-teal-line bg-teal-soft text-teal-deep"
+                  : "border-paper-line bg-paper text-ink hover:border-teal-line hover:bg-teal-soft hover:text-teal-deep"
+              }`
+            }
+          >
+            <SearchIcon className="h-[1.1rem] w-[1.1rem]" />
+            Search
+          </NavLink>
 
           <NavLink
             to="/recall"
@@ -98,7 +112,8 @@ export function Layout() {
 
       <main
         id="main"
-        className="mx-auto max-w-app px-4 pb-32 pt-5 sm:px-6 sm:pt-8 wide:pb-20 wide:pt-12"
+        tabIndex={-1}
+        className="mx-auto max-w-app px-4 pb-32 pt-5 focus:outline-none sm:px-6 sm:pt-8 wide:pb-20 wide:pt-12"
       >
         <Outlet />
       </main>
@@ -106,7 +121,7 @@ export function Layout() {
       <footer className="mx-auto hidden max-w-app items-center justify-between gap-6 border-t border-paper-line px-6 py-8 text-sm text-ink-muted wide:flex">
         <p className="flex items-center gap-2">
           <ShieldIcon className="h-4 w-4 text-teal" />
-          Your memories stay in this browser. Nothing is uploaded.
+          Memories are stored in this browser. Voice uses this computer’s loopback runner.
         </p>
         <div className="flex items-center gap-5">
           <NavLink to="/teach" className="font-medium text-ink-soft hover:text-teal-deep">

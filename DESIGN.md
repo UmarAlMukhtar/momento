@@ -28,9 +28,9 @@ Text colours were chosen for normal-size AA contrast on porcelain and white. The
 | Width | Shell |
 | --- | --- |
 | 320–899 px | Sticky 64 px header: clickable Memento mark and wordmark at top left; labelled **Search** shortcut to Recall at top right. A persistent four-tab bar sits at the bottom with Home, Remember, Recall and Library, plus `env(safe-area-inset-bottom)` padding. Main content has 16 px side padding and bottom clearance above the tabs. |
-| 390 × 844 reference | The headline, short explanation, full-width Remember and Recall actions, Teach shortcut and local-only note are visible before scrolling. The illustration and recent-memory workspace follow. |
+| 390 × 844 reference | The headline, short explanation, full-width Remember and Recall actions, Teach shortcut and local-only note are visible before scrolling. With no saved data, the captioned example illustration follows; once real placements exist, a compact real-memory panel replaces it and the illustration is not rendered. |
 | 768 px tablet | Same mobile navigation and four-tab bar, with wider gutters and two-column utility cards. Workflow pages use their natural two-column layout only when space is sufficient. |
-| 900 px and up | Full-width desktop header with the clickable wordmark and a horizontal Home, Teach, Remember, Recall, Library, Command and Privacy navigation. No bottom bar. Home becomes an editorial split hero with the illustration on the right and a wide two-column workspace below. |
+| 900 px and up | Full-width desktop header with the clickable wordmark, a horizontal Home, Teach, Remember, Library, Command and Privacy navigation, and a clearly labelled Search action at the far right wired to `/recall`. No bottom bar. Home becomes an editorial split hero with the illustration on the right and a wide two-column workspace below. |
 
 Teach and Command remain one tap from the mobile Home page in a “More ways in” strip. On desktop they are direct header items and footer links. The mobile header deliberately does not hide the wordmark behind a menu icon.
 
@@ -44,14 +44,14 @@ Teach and Command remain one tap from the mobile Home page in a “More ways in�
 | Input / select / textarea | White, 48 px minimum, visible border | Cobalt border plus 4 px soft focus ring | Error uses clay border and alert text | Labels remain visible; hints are associated in the existing implementation |
 | Card | White, 18 px radius, 1 px border, low shadow | Used for whole-row links only | — | No glassmorphism or decorative gradients |
 | Mobile tab | Icon plus text, 68 px row, 44 px target | Cobalt-soft icon pill and deep-cobalt label | — | Safe-area padding always applied |
-| Search shortcut | Bordered 44 px control with icon and visible “Search” | Cobalt-soft | — | Always links to `/recall`, never carries a query |
+| Search action | Bordered 44 px control with icon and visible “Search”; mobile shortcut at top right, desktop action at far right | Cobalt-soft surface and deep-cobalt label, including `aria-current` on Recall | — | Always links to clean `/recall`, never carries a query; keyboard reachable after the nav items |
 | Photo thumbnail | Real saved photo only, 48 px square | Row hover | Generic box icon when no photo exists | Never a stock image or fabricated memory |
 
 Motion is limited to short colour transitions. `prefers-reduced-motion: reduce` removes non-essential animation, smooth scrolling and transition duration. Dialogs retain their native focus management and visible backdrop.
 
 ## Workflow hierarchy
 
-Home puts **Remember something** and **Recall a location** first. The hero illustration is explicitly captioned as an illustrative example and is never presented as a saved memory, live camera view or present-day verification.
+Home puts **Remember something** and **Recall a location** first. The empty-state hero illustration has one visible caption, “Example placement · Keys on a study table”, plus a screen-reader-only disclaimer; it is never presented as a saved memory, live camera view or present-day verification. Returning users see their actual recent placements in that space instead, and the example illustration is not rendered while real memories exist.
 
 Remember orders the form as object name, place, optional camera photo, optional note and aliases, then Review placement. The camera is off by default. Its live view uses a near-black surround with a labelled shutter, visible **Stop camera**, and a separate review state with **Use this photo**, **Retake** and **Cancel**. No stream starts without the explicit **Add a photo** action. Camera and microphone remain separate controls.
 

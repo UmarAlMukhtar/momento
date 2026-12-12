@@ -9,7 +9,7 @@ PASS — M-320. Header controls meet 44px targets :: brand=48 search=44
 PASS — M-320. Persistent Home/Remember/Recall/Library tabs :: Home / Remember / Recall / Library
 PASS — M-320. Bottom tabs sit on the viewport edge with a safe-area container :: bottom=700
 PASS — M-320. Every mobile tab meets 44px target height :: 68, 68, 68, 68
-PASS — M-320. Real Remember and Recall actions are in the first viewport :: rememberBottom=385.453125 recallBottom=445.453125 navTop=623
+PASS — M-320. Real Remember and Recall actions are in the first viewport :: rememberBottom=356.65625 recallBottom=416.65625 navTop=623
 PASS — M-320. Teach and Command are easy to find on Home
 PASS — M-320. Search shortcut opens clean Recall
 PASS — M-320. Remember tab navigates to /remember
@@ -20,13 +20,14 @@ PASS — F-320. Skip link receives first focus
 PASS — F-320. Wordmark focus is visible :: {"width":"3px","style":"solid","color":"rgb(41, 75, 197)"}
 PASS — F-320. Search follows the wordmark in focus order
 PASS — F-320. Reduced motion removes long transitions :: 1e-05s
+PASS — F-320. Skip link moves keyboard focus to the main landmark
 PASS — M-390. Mobile wordmark and Search shortcut are visible
 PASS — M-390. Wordmark is top left and Search is top right :: brand=(16,8) searchX=275.703125
 PASS — M-390. Header controls meet 44px targets :: brand=48 search=44
 PASS — M-390. Persistent Home/Remember/Recall/Library tabs :: Home / Remember / Recall / Library
 PASS — M-390. Bottom tabs sit on the viewport edge with a safe-area container :: bottom=844
 PASS — M-390. Every mobile tab meets 44px target height :: 68, 68, 68, 68
-PASS — M-390. Real Remember and Recall actions are in the first viewport :: rememberBottom=358.953125 recallBottom=418.953125 navTop=767
+PASS — M-390. Real Remember and Recall actions are in the first viewport :: rememberBottom=330.15625 recallBottom=390.15625 navTop=767
 PASS — M-390. Teach and Command are easy to find on Home
 PASS — M-390. Search shortcut opens clean Recall
 PASS — M-390. Remember tab navigates to /remember
@@ -37,26 +38,42 @@ PASS — F-390. Skip link receives first focus
 PASS — F-390. Wordmark focus is visible :: {"width":"3px","style":"solid","color":"rgb(41, 75, 197)"}
 PASS — F-390. Search follows the wordmark in focus order
 PASS — F-390. Reduced motion removes long transitions :: 1e-05s
+PASS — F-390. Skip link moves keyboard focus to the main landmark
 PASS — D-900. Desktop navigation is horizontal and visible
-PASS — D-900. All seven desktop routes are present :: Home / Teach / Remember / Recall / Library / Command / Privacy
+PASS — D-900. Computed desktop CSS uses the horizontal shell and porcelain canvas :: nav={"display":"flex","visibility":"visible"} bottom=none body=rgb(246, 247, 250)
+PASS — D-900. Six desktop routes plus the consolidated Search route are present :: Home / Teach / Remember / Library / Command / Privacy
+PASS — D-900. Search sits at the far right of the desktop header :: navRight=674.546875 search=(773.703125,102.296875)
 PASS — D-900. No bottom navigation bar on desktop
 PASS — D-900. Editorial headline and short copy are present
+PASS — D-900. Headline text nodes contain literal word spacing :: Remember where you left it.
+PASS — D-900. Hero is a two-column editorial split :: 426.156px 362.438px
 PASS — D-900. Remember and Recall actions are visible
 PASS — D-900. Bundled editorial illustration is present
 PASS — D-900. Functional workspace spans the desktop canvas :: workspaceWidth=852
 PASS — D-900. Desktop focus starts on the clickable wordmark
+PASS — D-900. Search is reachable by keyboard after the six nav links
+PASS — D-900. Desktop Search opens clean Recall with an active state :: {"path":"/recall","background":"rgb(233, 238, 252)","color":"rgb(28, 54, 159)","current":"page"}
 PASS — D-900. Desktop Command route remains available
 PASS — D-desktop. Desktop navigation is horizontal and visible
-PASS — D-desktop. All seven desktop routes are present :: Home / Teach / Remember / Recall / Library / Command / Privacy
+PASS — D-desktop. Computed desktop CSS uses the horizontal shell and porcelain canvas :: nav={"display":"flex","visibility":"visible"} bottom=none body=rgb(246, 247, 250)
+PASS — D-desktop. Six desktop routes plus the consolidated Search route are present :: Home / Teach / Remember / Library / Command / Privacy
+PASS — D-desktop. Search sits at the far right of the desktop header :: navRight=963.78125 search=(1217.703125,102.296875)
 PASS — D-desktop. No bottom navigation bar on desktop
 PASS — D-desktop. Editorial headline and short copy are present
+PASS — D-desktop. Headline text nodes contain literal word spacing :: Remember where you left it.
+PASS — D-desktop. Hero is a two-column editorial split :: 583.438px 560.562px
 PASS — D-desktop. Remember and Recall actions are visible
 PASS — D-desktop. Bundled editorial illustration is present
 PASS — D-desktop. Functional workspace spans the desktop canvas :: workspaceWidth=1200
 PASS — D-desktop. Desktop focus starts on the clickable wordmark
+PASS — D-desktop. Search is reachable by keyboard after the six nav links
+PASS — D-desktop. Desktop Search opens clean Recall with an active state :: {"path":"/recall","background":"rgb(233, 238, 252)","color":"rgb(28, 54, 159)","current":"page"}
 PASS — D-desktop. Desktop Command route remains available
+PASS — RET. Empty state keeps the captioned illustrative photo
+PASS — RET. Returning users see real recent memories and no example art
+PASS — RET. Real recent memories appear before the lower workspace :: recentY=510.15625 workspaceY=954.15625
 PASS — CAM. Live camera uses a dark surround with separate Stop and Shutter controls :: background=rgb(11, 16, 32)
 PASS — CAM. Review exposes Use, Retake and Cancel with camera off
 PASS — CAM. Cancel leaves no retained still
 
-60/60 responsive checks passed
+77/77 responsive checks passed

@@ -168,6 +168,15 @@ try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const motion = await remember.evaluate((el) => getComputedStyle(el).transitionDuration);
     check(`F-${name}. Reduced motion removes long transitions`, parseFloat(motion) <= 0.01, motion);
+
+    await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(50);
+    check(
+      `F-${name}. Skip link moves keyboard focus to the main landmark`,
+      (await page.evaluate(() => document.activeElement?.id)) === "main",
+    );
     await context.close();
   }
 
@@ -178,12 +187,40 @@ try {
     const { context, page } = await open(width, height);
     const primary = page.locator('nav[aria-label="Primary"]');
     const bottom = page.locator('nav[aria-label="Primary mobile"]');
+    const desktopSearch = page.getByRole("link", { name: "Search memories", exact: true });
     check(`D-${name}. Desktop navigation is horizontal and visible`, await primary.isVisible());
+    const primaryStyle = await primary.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { display: s.display, visibility: s.visibility };
+    });
+    const bottomStyle = await bottom.evaluate((el) => getComputedStyle(el).display);
+    const bodyColor = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    check(
+      `D-${name}. Computed desktop CSS uses the horizontal shell and porcelain canvas`,
+      primaryStyle.display === "flex" &&
+        primaryStyle.visibility === "visible" &&
+        bottomStyle === "none" &&
+        bodyColor === "rgb(246, 247, 250)",
+      `nav=${JSON.stringify(primaryStyle)} bottom=${bottomStyle} body=${bodyColor}`,
+    );
     const labels = await primary.getByRole("link").allInnerTexts();
     check(
-      `D-${name}. All seven desktop routes are present`,
-      ["Home", "Teach", "Remember", "Recall", "Library", "Command", "Privacy"].every((label) => labels.includes(label)),
+      `D-${name}. Six desktop routes plus the consolidated Search route are present`,
+      ["Home", "Teach", "Remember", "Library", "Command", "Privacy"].every((label) => labels.includes(label)) &&
+        (await desktopSearch.isVisible()),
       labels.join(" / "),
+    );
+    const primaryBox = await primary.boundingBox();
+    const searchBox = await desktopSearch.boundingBox();
+    check(
+      `D-${name}. Search sits at the far right of the desktop header`,
+      Boolean(
+        primaryBox &&
+          searchBox &&
+          searchBox.x > primaryBox.x + primaryBox.width &&
+          searchBox.x + searchBox.width >= width - 150,
+      ),
+      `navRight=${primaryBox && primaryBox.x + primaryBox.width} search=(${searchBox?.x},${searchBox?.width})`,
     );
     check(`D-${name}. No bottom navigation bar on desktop`, !(await bottom.isVisible()));
 
@@ -192,6 +229,22 @@ try {
       `D-${name}. Editorial headline and short copy are present`,
       h1.replace(/\s+/g, " ").trim() === "Remember where you left it." &&
         (await page.locator("h1 + p").innerText()).length > 40,
+    );
+    const headingText = await page.locator("h1").evaluate((el) =>
+      (el.textContent ?? "").replace(/\s+/g, " ").trim(),
+    );
+    check(
+      `D-${name}. Headline text nodes contain literal word spacing`,
+      headingText === "Remember where you left it.",
+      headingText,
+    );
+    const heroColumns = await page
+      .locator("h1")
+      .evaluate((el) => getComputedStyle(el.closest("section")).gridTemplateColumns);
+    check(
+      `D-${name}. Hero is a two-column editorial split`,
+      heroColumns.split(" ").length >= 2,
+      heroColumns,
     );
     check(
       `D-${name}. Remember and Recall actions are visible`,
@@ -212,9 +265,75 @@ try {
     await page.keyboard.press("Tab");
     const brandFocus = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
     check(`D-${name}. Desktop focus starts on the clickable wordmark`, brandFocus === "Memento home");
+
+    for (let index = 0; index < 7; index += 1) await page.keyboard.press("Tab");
+    check(
+      `D-${name}. Search is reachable by keyboard after the six nav links`,
+      (await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) === "Search memories",
+    );
+
+    await desktopSearch.click();
+    await page.waitForURL("**/recall");
+    await page.waitForTimeout(250);
+    const searchActive = await desktopSearch.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return {
+        path: window.location.pathname,
+        background: s.backgroundColor,
+        color: s.color,
+        current: el.getAttribute("aria-current"),
+      };
+    });
+    check(
+      `D-${name}. Desktop Search opens clean Recall with an active state`,
+      searchActive.path === "/recall" &&
+        searchActive.current === "page" &&
+        searchActive.background === "rgb(233, 238, 252)" &&
+        searchActive.color === "rgb(28, 54, 159)",
+      JSON.stringify(searchActive),
+    );
+
     await page.getByRole("link", { name: "Command", exact: true }).click();
     await page.waitForURL("**/command");
     check(`D-${name}. Desktop Command route remains available`, new URL(page.url()).pathname === "/command");
+    await context.close();
+  }
+
+  // Empty-state illustration is replaced by real recent memories after a save.
+  {
+    const { context, page } = await open(390, 844);
+    const emptyArt = page.locator('img[alt*="silver house keys"]');
+    check(
+      "RET. Empty state keeps the captioned illustrative photo",
+      (await emptyArt.count()) === 1 &&
+        (await page.locator("figcaption").innerText()).includes("Example placement · Keys on a study table") &&
+        (await page.getByText("Illustrative example", { exact: true }).count()) === 0,
+    );
+    await page.goto(`${BASE}/teach`, { waitUntil: "networkidle" });
+    await page.getByLabel("What is this place called?").fill("ReturnRoom");
+    await page.getByRole("button", { name: "Add this place" }).click();
+    await page.goto(`${BASE}/remember`, { waitUntil: "networkidle" });
+    await page.getByLabel("What is the object?").fill("ReturnKeys");
+    await page.getByLabel("Where is it?").selectOption({ label: "ReturnRoom" });
+    await page.getByRole("button", { name: "Review placement" }).click();
+    await page.getByRole("button", { name: "Confirm and save" }).click();
+    await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+    const recentPanel = page.locator('aside[aria-labelledby="recent-preview-title"]');
+    await recentPanel.waitFor();
+    check(
+      "RET. Returning users see real recent memories and no example art",
+      (await recentPanel.getByText("ReturnKeys").count()) === 1 &&
+        (await page.locator('img[alt*="silver house keys"]').count()) === 0,
+    );
+    const recentBox = await recentPanel.boundingBox();
+    const workspace = page.locator("section").filter({ hasText: "Recently remembered" }).last();
+    const workspaceBox = await workspace.boundingBox();
+    check(
+      "RET. Real recent memories appear before the lower workspace",
+      Boolean(recentBox && workspaceBox && recentBox.y < workspaceBox.y),
+      `recentY=${recentBox?.y} workspaceY=${workspaceBox?.y}`,
+    );
+    await page.screenshot({ path: `${OUT}/redesign-returning-390.png`, fullPage: false });
     await context.close();
   }
 

@@ -1,8 +1,8 @@
 PASS — Standalone home route serves the built app :: HTTP 200
 PASS — Synthetic remember persisted locally :: 1 object, 1 placement, 2 places
-PASS — Recall shortcut answers from local data :: LAST CONFIRMED LOCATION |  | ZirconHarbor |  | MarlinNook → QuartzDesk |  | Recorded just now · Dec 12, 2026, 10:07 AM |  | YOUR NOTE |  | brass-heron-42 |  | H
+PASS — Recall shortcut answers from local data :: LAST CONFIRMED LOCATION |  | ZirconHarbor |  | MarlinNook → QuartzDesk |  | Recorded just now · Dec 12, 2026, 10:16 AM |  | YOUR NOTE |  | brass-heron-42 |  | H
 PASS — Recall shortcut URL contains no query, marker or ID :: http://127.0.0.1:8080/recall
-PASS — Recall prefill absent from history state :: {"usr":null,"key":"svemcaci","idx":1}
+PASS — Recall prefill absent from history state :: {"usr":null,"key":"tdepiqa3","idx":1}
 PASS — Reload after shortcut is clean and does not resurrect prefill :: http://127.0.0.1:8080/recall; input=""
 PASS — Object detail URL contains no ID or marker :: http://127.0.0.1:8080/library/object
 PASS — Object detail reload stays clean and usable :: http://127.0.0.1:8080/library/object
@@ -16,15 +16,15 @@ PASS — Opt-in opens the synthetic preview :: 1 getUserMedia request
 PASS — Taking the still stops the camera :: 1 track stop(s), no video element
 PASS — Photo is not stored before confirmation :: review still exists only in page memory
 PASS — Confirmed placement stores a bounded local photo :: 640×360, 4105 bytes
-PASS — Recall labels the photo honestly :: User-confirmed photo · captured Dec 12, 2026, 10:07 AM. This is the still you chose at that time — not object recognition, and not a live or present-day view.
+PASS — Recall labels the photo honestly :: User-confirmed photo · captured Dec 12, 2026, 10:16 AM. This is the still you chose at that time — not object recognition, and not a live or present-day view.
 PASS — Photo persists in history across reload :: same still after full reload
 PASS — Deleting the placement deletes the photo bytes :: no photo bytes remain
 PASS — Camera flow made no upload or external request :: 17 same-origin GETs, 0 bodies
 PASS — No local runner leaves the voice control unavailable :: local-runner instructions shown; no voice button
 PASS — Typed commands work without the voice runner :: command completed; 0 audio getUserMedia calls
 PASS — All requests are same-origin :: http://127.0.0.1:8080
-PASS — No third-party scripts :: http://127.0.0.1:8080/assets/index-D6IfY-QI.js
-PASS — No external stylesheets :: http://127.0.0.1:8080/assets/index-CwvKvWk6.css
+PASS — No third-party scripts :: http://127.0.0.1:8080/assets/index-xx7nv1M9.js
+PASS — No external stylesheets :: http://127.0.0.1:8080/assets/index-CcVqv2eg.css
 PASS — No @font-face / external font loads :: 0 font faces; h1="Avenir Next", Avenir, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif
 PASS — No service worker registered
 PASS — No cookies or web storage telemetry
@@ -38,8 +38,8 @@ PASS — Only the two documented legacy GETs carried markers :: http://127.0.0.1
 PASS — No WebSocket connections :: 0 Playwright, 0 CDP
 PASS — No WebSocket frames
 PASS — No socket frame contains memory content :: 0 frames
-PASS — Served JS matches the built artifact byte-for-byte :: 150276ccca986569b621c7e4369e7373d6a485ab7b2f312d98b9b9d1d47e60b2
-PASS — Served CSS matches the built artifact byte-for-byte :: e3b351865925395f7dfb45fb02833fdff35e5aa92f395356f896f2189d35077d
+PASS — Served JS matches the built artifact byte-for-byte :: 0b4ba0b20b0465f1e40db20cc9a426d9073c3336543d89479885c39d28843dab
+PASS — Served CSS matches the built artifact byte-for-byte :: 6a3746b1c9316f8f19a722d07e20b41a506cfe4692ec900afab072f82c60f70d
 PASS — No page errors
 PASS — No CSP violations or console errors :: 0 console messages
 PASS — Editor preview differs: dev client / HMR present there only :: 1 preview WebSocket connection(s), Vite client=true
