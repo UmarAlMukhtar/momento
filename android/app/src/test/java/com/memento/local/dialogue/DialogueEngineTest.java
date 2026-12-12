@@ -831,7 +831,7 @@ public class DialogueEngineTest {
     }
 
     @Test
-    public void rearmIsOptInAndStrictlyBoundedByMaxTurns() {
+    public void rearmIsOptIn() {
         MemoryModels.MemorySnapshot data = sampleSnapshot();
 
         // Opt-out -> never rearms
@@ -843,7 +843,7 @@ public class DialogueEngineTest {
         assertFalse(trOut.state.rearmEligible);
         assertFalse(trOut.effect.listenAfter);
 
-        // Opt-in -> rearms after spoken answer, bounded by MAX_TURNS_PER_SESSION
+        // Opt-in -> rearms after a spoken answer
         DialogueEngine.State optedIn = DialogueEngine.createInitialState("Nova", null, 0L, true);
         DialogueEngine.Transition trIn = DialogueEngine.handleUtterance(
                 optedIn, data, "Where are my keys?",
@@ -852,13 +852,86 @@ public class DialogueEngineTest {
         assertTrue(trIn.state.rearmEligible);
         assertTrue(trIn.effect.listenAfter);
 
-        DialogueEngine.State current = trIn.state;
-        for (int i = 1; i < DialogueEngine.MAX_TURNS_PER_SESSION; i++) {
-            current = DialogueEngine.handleUtterance(
-                    current, data, "Where are my keys?",
-                    DialogueEngine.Source.VOICE, false, false,
-                    current.turnId, 1_000L + i * 1_000L, false, "Nova").state;
+    }
+
+    @Test
+    public void longConversationContinuesUntilGoodbye() {
+        MemoryModels.MemorySnapshot original = sampleSnapshot();
+        List<MemoryModels.LocationRecord> places = new ArrayList<>(original.locations);
+        List<MemoryModels.ObjectRecord> objects = new ArrayList<>(original.objects);
+        List<MemoryModels.PlacementRecord> placements = new ArrayList<>(original.placements);
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", null, 0L, true);
+        String savedAt = "2026-12-12T10:00:00Z";
+        long time = 1_000L;
+
+        for (int i = 0; i < 10; i++) {
+            String placeId = "loc-desk-" + i;
+            String objectId = "obj-pen-" + i;
+            String place = "Desk " + i;
+            String object = "Pen " + i;
+            DialogueEngine.Transition teach = utterance(state,
+                    new MemoryModels.MemorySnapshot(places, objects, placements),
+                    "This is my " + place, time++);
+            assertEquals(DialogueEngine.EffectKind.COMMIT_TEACH, teach.effect.kind);
+            assertEquals(place, teach.effect.proposal.placeName);
+            places.add(new MemoryModels.LocationRecord(placeId, place, MemoryModels.LocationKind.FURNITURE,
+                    null, savedAt, savedAt, null));
+            DialogueEngine.Transition taught = DialogueEngine.commitSucceeded(
+                    teach.state, "Place saved.", "Place saved.", placeId, time);
+            assertTrue(taught.effect.listenAfter);
+
+            DialogueEngine.Transition remember = utterance(taught.state,
+                    new MemoryModels.MemorySnapshot(places, objects, placements),
+                    "I left my " + object + " on " + place, time++);
+            assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, remember.effect.kind);
+            assertEquals(placeId, remember.effect.proposal.locationId);
+            objects.add(new MemoryModels.ObjectRecord(objectId, object, Collections.emptyList(), savedAt, savedAt));
+            placements.add(new MemoryModels.PlacementRecord(
+                    "pl-pen-" + i, objectId, placeId, "", savedAt, "command", null));
+            DialogueEngine.Transition remembered = DialogueEngine.commitSucceeded(
+                    remember.state, "Item saved.", "Item saved.", null, time);
+            assertTrue(remembered.effect.listenAfter);
+
+            DialogueEngine.Transition recall = utterance(remembered.state,
+                    new MemoryModels.MemorySnapshot(places, objects, placements),
+                    "Where are my keys?", time++);
+            assertEquals("loc-bed-table", recall.state.recallResult.location.id);
+            assertTrue(recall.effect.listenAfter);
+            state = recall.state;
         }
-        assertFalse(current.rearmEligible);
+
+        MemoryModels.MemorySnapshot saved = new MemoryModels.MemorySnapshot(places, objects, placements);
+        assertEquals(original.locations.size() + 10, saved.locations.size());
+        assertEquals(original.placements.size() + 10, saved.placements.size());
+
+        DialogueEngine.Transition prompt = DialogueEngine.handleUtterance(
+                state, saved, "keys here", DialogueEngine.Source.VOICE, false, false, state.turnId,
+                time++, false, "Nova", new DialogueEngine.VisualPlacement("loc-office"));
+        assertNotNull(prompt.state.followUp);
+        for (String cancellation : Arrays.asList("no", "don't know", "stop")) {
+            DialogueEngine.Transition cancelled = utterance(prompt.state, saved, cancellation, time++);
+            assertNull(cancelled.effect.proposal);
+            assertNull(cancelled.state.followUp);
+        }
+
+        DialogueEngine.Transition stale = DialogueEngine.handleUtterance(
+                prompt.state, saved, "yes", DialogueEngine.Source.VOICE, false, false, state.turnId,
+                time++, false, "Nova");
+        assertNull(stale.effect.proposal);
+        assertNotNull(stale.state.ignoredReason);
+
+        DialogueEngine.Transition goodbye = utterance(prompt.state, saved, "OK, bye Nova", time);
+        assertEquals(DialogueEngine.EffectKind.FAREWELL_CLOSE, goodbye.effect.kind);
+        assertFalse(goodbye.effect.listenAfter);
+        assertNull(goodbye.state.followUp);
+        DialogueEngine.State reopened = DialogueEngine.createInitialState("Nova", null, 0L, true);
+        assertEquals("loc-desk-0", utterance(reopened, saved, "Where is my Pen 0?", time + 1)
+                .state.recallResult.location.id);
+    }
+
+    private static DialogueEngine.Transition utterance(DialogueEngine.State state,
+            MemoryModels.MemorySnapshot data, String text, long time) {
+        return DialogueEngine.handleUtterance(state, data, text, DialogueEngine.Source.VOICE,
+                false, false, state.turnId, time, false, "Nova");
     }
 }

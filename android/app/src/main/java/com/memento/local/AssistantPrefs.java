@@ -132,7 +132,7 @@ public final class AssistantPrefs {
     }
 
     public static boolean isRearmAfterConversation(Context context) {
-        // Enabled by default for bounded in-session conversation so "OK, bye Nova" is heard after readback.
+        // Enabled by default so "OK, bye Nova" is heard after readback.
         return prefs(context).getBoolean(KEY_REARM_AFTER_CONV, true);
     }
 

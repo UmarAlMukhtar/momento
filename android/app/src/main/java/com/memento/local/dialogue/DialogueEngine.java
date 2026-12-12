@@ -35,12 +35,11 @@ import java.util.regex.Pattern;
  *   commits on unique answer or abandons cleanly on "I don't know"/Skip/Stop/bye.
  * - Recall speaks latest confirmed location with timestamp, provenance, and
  *   possible-moved caveat.
- * - Bounded foreground conversation re-arm after every spoken answer/readback so
+ * - Foreground conversation re-arm after every spoken answer/readback so
  *   farewell ("OK, bye Nova") can always be heard; strictly pauses during TTS.
  * - Rejects destructive voice deletes, stale turnId, TTS-active, and pre-rename captures.
  */
 public final class DialogueEngine {
-    public static final int MAX_TURNS_PER_SESSION = 8;
     public static final long DEFAULT_TTS_SETTLE_MS = 450L;
     public static final long ACTIVE_PLACE_TTL_MS = AssistantPrefs.ACTIVE_PLACE_TTL_MS;
 
@@ -223,7 +222,6 @@ public final class DialogueEngine {
         public final long activePlaceConfirmedAtMs;
         public final int turnId;
         public final long readyForResponseAt;
-        public final int turnsUsed;
         public final boolean rearmAfterConversation;
         public final String lastUtterance;
         public final String message;
@@ -241,7 +239,6 @@ public final class DialogueEngine {
                 long activePlaceConfirmedAtMs,
                 int turnId,
                 long readyForResponseAt,
-                int turnsUsed,
                 boolean rearmAfterConversation,
                 String lastUtterance,
                 String message,
@@ -257,7 +254,6 @@ public final class DialogueEngine {
             this.activePlaceConfirmedAtMs = activePlaceConfirmedAtMs;
             this.turnId = turnId;
             this.readyForResponseAt = readyForResponseAt;
-            this.turnsUsed = turnsUsed;
             this.rearmAfterConversation = rearmAfterConversation;
             this.lastUtterance = lastUtterance;
             this.message = message;
@@ -349,7 +345,6 @@ public final class DialogueEngine {
                 activePlaceId == null ? 0L : activePlaceConfirmedAtMs,
                 1,
                 0L,
-                0,
                 rearmAfterConversation,
                 "",
                 "Say a place, \"keys here\", \"where keys?\", or \"OK, bye " + validWake + "\".",
@@ -389,7 +384,7 @@ public final class DialogueEngine {
         return new State(
                 state.phase, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
                 state.turnId, Math.max(state.readyForResponseAt, finishedAt + delay),
-                state.turnsUsed, state.rearmAfterConversation,
+                state.rearmAfterConversation,
                 state.lastUtterance, state.message, state.spokenMessage,
                 state.followUp, state.proposal, state.recallResult, state.ignoredReason,
                 state.rearmEligible);
@@ -401,7 +396,7 @@ public final class DialogueEngine {
         return new State(
                 Phase.IDLE, valid, state.activePlaceId, state.activePlaceConfirmedAtMs,
                 state.turnId + 1, state.readyForResponseAt,
-                0, state.rearmAfterConversation,
+                state.rearmAfterConversation,
                 "", "Wake name set to " + valid + ".", "",
                 null, null, null, null, false);
     }
@@ -414,7 +409,7 @@ public final class DialogueEngine {
         return new State(
                 state.phase, state.wakeName, locationId, locationId == null ? 0L : confirmedAtMs,
                 state.turnId, state.readyForResponseAt,
-                state.turnsUsed, state.rearmAfterConversation,
+                state.rearmAfterConversation,
                 state.lastUtterance, state.message, state.spokenMessage,
                 state.followUp, state.proposal, state.recallResult, state.ignoredReason,
                 state.rearmEligible);
@@ -424,7 +419,7 @@ public final class DialogueEngine {
         return new State(
                 state.phase, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
                 state.turnId, state.readyForResponseAt,
-                state.turnsUsed, enabled,
+                enabled,
                 state.lastUtterance, state.message, state.spokenMessage,
                 state.followUp, state.proposal, state.recallResult, state.ignoredReason,
                 state.rearmEligible && enabled);
@@ -435,7 +430,7 @@ public final class DialogueEngine {
         return new State(
                 state.phase, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
                 state.turnId, state.readyForResponseAt,
-                state.turnsUsed, state.rearmAfterConversation,
+                state.rearmAfterConversation,
                 state.lastUtterance, state.message, state.spokenMessage,
                 state.followUp, state.proposal.withPhoto(photo), state.recallResult,
                 state.ignoredReason, state.rearmEligible);
@@ -446,10 +441,10 @@ public final class DialogueEngine {
         String msg = (reason == null || reason.trim().isEmpty())
                 ? "Cancelled. Nothing was saved."
                 : reason.trim();
-        boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
+        boolean canRearm = state.rearmAfterConversation;
         State next = new State(
                 Phase.IDLE, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                nextTurn, 0L, state.rearmAfterConversation,
                 state.lastUtterance, msg, "",
                 null, null, null, null, canRearm);
         return new Transition(next, Effect.none());
@@ -472,10 +467,10 @@ public final class DialogueEngine {
         int nextTurn = state.turnId + 1;
         String activePlace = newActivePlaceId != null ? newActivePlaceId : state.activePlaceId;
         long activeAt = newActivePlaceId != null ? nowEpochMs : state.activePlaceConfirmedAtMs;
-        boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
+        boolean canRearm = state.rearmAfterConversation;
         State next = new State(
                 Phase.ANSWERED, state.wakeName, activePlace, activeAt,
-                nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                nextTurn, 0L, state.rearmAfterConversation,
                 state.lastUtterance, message, spokenMessage,
                 null, null, null, null, canRearm);
         return new Transition(next, Effect.speak(spokenMessage, canRearm, nextTurn));
@@ -578,7 +573,7 @@ public final class DialogueEngine {
             int nextTurn = state.turnId + 1;
             State closed = new State(
                     Phase.IDLE, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                    nextTurn, 0L, state.rearmAfterConversation,
                     text, "Closing " + state.wakeName + ".", "",
                     null, null, null, null, false);
             return new Transition(closed, Effect.farewellClose(nextTurn));
@@ -592,10 +587,10 @@ public final class DialogueEngine {
             }
             int nextTurn = state.turnId + 1;
             String msg = "Okay, skipped. Nothing was saved.";
-            boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
+            boolean canRearm = state.rearmAfterConversation;
             State next = new State(
                     Phase.IDLE, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                    nextTurn, 0L, state.rearmAfterConversation,
                     text, msg, msg, null, null, null, null, canRearm);
             return new Transition(next, Effect.speak(msg, canRearm, nextTurn));
         }
@@ -604,10 +599,10 @@ public final class DialogueEngine {
         if (CommandParser.looksDestructive(text)) {
             int nextTurn = state.turnId + 1;
             String msg = "Deleting memories is never done by voice. Open Library to remove an item explicitly.";
-            boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
+            boolean canRearm = state.rearmAfterConversation;
             State next = new State(
                     Phase.ANSWERED, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                    nextTurn, 0L, state.rearmAfterConversation,
                     text, msg, msg, null, null, null, null, canRearm);
             return new Transition(next, Effect.speak(msg, canRearm, nextTurn));
         }
@@ -633,18 +628,7 @@ public final class DialogueEngine {
             return resolveFollowUp(state, data, text, emittedAt, visualPlacement);
         }
 
-        // 7. Enforce bounded turns per foreground session.
-        if (state.turnsUsed >= MAX_TURNS_PER_SESSION) {
-            int nextTurn = state.turnId + 1;
-            String msg = "Session turn limit reached. Tap the microphone again or say \"OK, bye " + state.wakeName + "\".";
-            State next = new State(
-                    Phase.IDLE, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
-                    text, msg, "", null, null, null, null, false);
-            return new Transition(next, Effect.none());
-        }
-
-        // 8. Leading wake prefix handling.
+        // 7. Leading wake prefix handling.
         WakeMatcher.MatchResult wake = WakeMatcher.matchLeadingWake(text, state.wakeName);
         if (requireWake && !wake.matched) {
             return ignore(state, "Ignored utterance without leading wake name \"" + state.wakeName + "\".");
@@ -654,7 +638,7 @@ public final class DialogueEngine {
             String prompt = state.wakeName + " is listening.";
             State next = new State(
                     Phase.AWAITING_COMMAND, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, state.turnsUsed + 1, state.rearmAfterConversation,
+                    nextTurn, 0L, state.rearmAfterConversation,
                     text, prompt, "Listening.", null, null, null, null, true);
             return new Transition(next, Effect.speak("Listening.", true, nextTurn));
         }
@@ -664,29 +648,29 @@ public final class DialogueEngine {
             int nextTurn = state.turnId + 1;
             State closed = new State(
                     Phase.IDLE, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                    nextTurn, 0L, state.rearmAfterConversation,
                     text, "Closing " + state.wakeName + ".", "",
                     null, null, null, null, false);
             return new Transition(closed, Effect.farewellClose(nextTurn));
         }
 
-        State bumped = new State(
+        State commandState = new State(
                 state.phase, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
                 state.turnId, state.readyForResponseAt,
-                state.turnsUsed + 1, state.rearmAfterConversation,
+                state.rearmAfterConversation,
                 text, state.message, state.spokenMessage,
                 null, null, null, null, false);
 
         if (teachOnlyMode) {
             CommandParser.ParsedCommand teachCmd = CommandParser.parsePlaceTeachUtterance(commandText);
             if (teachCmd.kind == CommandParser.IntentKind.TEACH) {
-                return handleTeachCommand(bumped, data, teachCmd);
+                return handleTeachCommand(commandState, data, teachCmd);
             }
-            int nextTurn = bumped.turnId + 1;
+            int nextTurn = commandState.turnId + 1;
             String msg = "Say a place name such as \"This is my study table\" or \"Study Table in Bedroom\".";
             State next = new State(
-                    Phase.AWAITING_COMMAND, bumped.wakeName, bumped.activePlaceId, bumped.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, bumped.turnsUsed, bumped.rearmAfterConversation,
+                    Phase.AWAITING_COMMAND, commandState.wakeName, commandState.activePlaceId, commandState.activePlaceConfirmedAtMs,
+                    nextTurn, 0L, commandState.rearmAfterConversation,
                     text, msg, msg, null, null, null, null, true);
             return new Transition(next, Effect.speak(msg, true, nextTurn));
         }
@@ -695,7 +679,7 @@ public final class DialogueEngine {
         if (source == Source.VOICE && TextNorm.normalize(parsed.objectPhrase).equals("kiss")) {
             if (parsed.kind == CommandParser.IntentKind.REMEMBER && parsed.deicticHere
                     && ("here".equals(parsed.locationPhrase) || "right here".equals(parsed.locationPhrase))) {
-                return askPlacementItem(bumped, data, emittedAt, true, visualPlacement);
+                return askPlacementItem(commandState, data, emittedAt, true, visualPlacement);
             }
             if (parsed.kind == CommandParser.IntentKind.RECALL) {
                 List<MemoryModels.ObjectRecord> literal = objectsNamedOrAliased(data, "kiss");
@@ -705,27 +689,27 @@ public final class DialogueEngine {
                     if (data.latestPlacement(key.id) != null && !candidates.contains(key)) candidates.add(key);
                 }
                 if (!candidates.isEmpty()) {
-                    return handleRecallMatches(bumped, data, parsed.objectPhrase, candidates);
+                    return handleRecallMatches(commandState, data, parsed.objectPhrase, candidates);
                 }
             }
         }
         if (parsed.kind == CommandParser.IntentKind.TEACH) {
-            return handleTeachCommand(bumped, data, parsed);
+            return handleTeachCommand(commandState, data, parsed);
         }
         if (parsed.kind == CommandParser.IntentKind.REMEMBER) {
-            return handleRememberCommand(bumped, data, parsed, emittedAt, false, visualPlacement);
+            return handleRememberCommand(commandState, data, parsed, emittedAt, false, visualPlacement);
         }
         if (parsed.kind == CommandParser.IntentKind.RECALL) {
-            return handleRecallCommand(bumped, data, parsed);
+            return handleRecallCommand(commandState, data, parsed);
         }
 
         // Generic / ambiguous utterance: NEVER writes! Speaks concise hint and rearms bounded mic.
-        int nextTurn = bumped.turnId + 1;
-        boolean canRearm = bumped.rearmAfterConversation && bumped.turnsUsed < MAX_TURNS_PER_SESSION;
-        String help = "Try \"This is my study table\", \"keys here\", \"where keys?\", or \"OK, bye " + bumped.wakeName + "\".";
+        int nextTurn = commandState.turnId + 1;
+        boolean canRearm = commandState.rearmAfterConversation;
+        String help = "Try \"This is my study table\", \"keys here\", \"where keys?\", or \"OK, bye " + commandState.wakeName + "\".";
         State next = new State(
-                Phase.ANSWERED, bumped.wakeName, bumped.activePlaceId, bumped.activePlaceConfirmedAtMs,
-                nextTurn, 0L, bumped.turnsUsed, bumped.rearmAfterConversation,
+                Phase.ANSWERED, commandState.wakeName, commandState.activePlaceId, commandState.activePlaceConfirmedAtMs,
+                nextTurn, 0L, commandState.rearmAfterConversation,
                 text, help, help, null, null, null, null, canRearm);
         return new Transition(next, Effect.speak(help, canRearm, nextTurn));
     }
@@ -777,7 +761,7 @@ public final class DialogueEngine {
                 true);
         State next = new State(
                 Phase.FOLLOWUP, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                nextTurn, 0L, state.rearmAfterConversation,
                 state.lastUtterance, question, question, fu, null, null, null, false);
         return new Transition(next, Effect.speak(question, true, nextTurn));
     }
@@ -813,7 +797,7 @@ public final class DialogueEngine {
             State cleared = new State(
                     state.phase, state.wakeName, null, 0L,
                     state.turnId, state.readyForResponseAt,
-                    state.turnsUsed, state.rearmAfterConversation,
+                    state.rearmAfterConversation,
                     state.lastUtterance, state.message, state.spokenMessage,
                     null, null, null, null, false);
             return askClarifyLocation(
@@ -866,8 +850,7 @@ public final class DialogueEngine {
         FollowUp followUp = new FollowUp(kind, question,
                 Collections.emptyList(), null, null, null, null, false, visualPlacement);
         State next = new State(Phase.FOLLOWUP, state.wakeName, state.activePlaceId,
-                state.activePlaceConfirmedAtMs, nextTurn, 0L, state.turnsUsed,
-                state.rearmAfterConversation, state.lastUtterance, question, question,
+                state.activePlaceConfirmedAtMs, nextTurn, 0L, state.rearmAfterConversation, state.lastUtterance, question, question,
                 followUp, null, null, null, false);
         return new Transition(next, Effect.speak(question, true, nextTurn));
     }
@@ -906,11 +889,11 @@ public final class DialogueEngine {
             VisualPlacement visualPlacement) {
         if (candidates.isEmpty()) {
             int nextTurn = state.turnId + 1;
-            boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
+            boolean canRearm = state.rearmAfterConversation;
             String msg = "You haven't taught any places yet. Say \"This is my study table\" first.";
             State next = new State(
                     Phase.ANSWERED, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                    nextTurn, 0L, state.rearmAfterConversation,
                     state.lastUtterance, msg, msg, null, null, null, null, canRearm);
             return new Transition(next, Effect.speak(msg, canRearm, nextTurn));
         }
@@ -931,7 +914,7 @@ public final class DialogueEngine {
                 visualPlacement);
         State next = new State(
                 Phase.FOLLOWUP, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                nextTurn, 0L, state.rearmAfterConversation,
                 state.lastUtterance, question, question, fu, null, null, null, false);
         return new Transition(next, Effect.speak(question, true, nextTurn));
     }
@@ -951,10 +934,10 @@ public final class DialogueEngine {
                     MemoryModels.RecallStatus.UNKNOWN,
                     null, null, null, null, null, item, 0);
             String msg = "I don’t have a saved spot for your " + recallLabel(item) + " yet.";
-            boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
+            boolean canRearm = state.rearmAfterConversation;
             State next = new State(
                     Phase.ANSWERED, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                    nextTurn, 0L, state.rearmAfterConversation,
                     state.lastUtterance, msg, msg, null, null, res, null, canRearm);
             return new Transition(next, Effect.speak(msg, canRearm, nextTurn));
         }
@@ -984,7 +967,7 @@ public final class DialogueEngine {
                 false);
         State next = new State(
                 Phase.FOLLOWUP, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                nextTurn, 0L, state.rearmAfterConversation,
                 state.lastUtterance, question, question, fu, null, null, null, false);
         return new Transition(next, Effect.speak(question, true, nextTurn));
     }
@@ -995,7 +978,7 @@ public final class DialogueEngine {
             MemoryModels.ObjectRecord obj) {
         List<MemoryModels.PlacementRecord> history = data.objectPlacements(obj.id);
         int nextTurn = state.turnId + 1;
-        boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
+        boolean canRearm = state.rearmAfterConversation;
 
         if (history.isEmpty()) {
             MemoryModels.RecallResult res = new MemoryModels.RecallResult(
@@ -1004,7 +987,7 @@ public final class DialogueEngine {
             String msg = "I don’t have a saved spot for your " + recallLabel(obj.name) + " yet.";
             State next = new State(
                     Phase.ANSWERED, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                    nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                    nextTurn, 0L, state.rearmAfterConversation,
                     state.lastUtterance, msg, msg, null, null, res, null, canRearm);
             return new Transition(next, Effect.speak(msg, canRearm, nextTurn));
         }
@@ -1020,7 +1003,7 @@ public final class DialogueEngine {
 
         State next = new State(
                 Phase.ANSWERED, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                nextTurn, 0L, state.rearmAfterConversation,
                 state.lastUtterance, msg, msg, null, null, res, null, canRearm);
         return new Transition(next, Effect.speak(msg, canRearm, nextTurn));
     }
@@ -1167,7 +1150,7 @@ public final class DialogueEngine {
     private static State advanceTurnClearingProposal(State state, int nextTurn) {
         return new State(
                 Phase.ANSWERED, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
-                nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                nextTurn, 0L, state.rearmAfterConversation,
                 state.lastUtterance, state.message, state.spokenMessage,
                 null, null, null, null, false);
     }
@@ -1176,7 +1159,7 @@ public final class DialogueEngine {
         State next = new State(
                 state.phase, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
                 state.turnId, state.readyForResponseAt,
-                state.turnsUsed, state.rearmAfterConversation,
+                state.rearmAfterConversation,
                 state.lastUtterance, state.message, state.spokenMessage,
                 state.followUp, state.proposal, state.recallResult, reason,
                 state.rearmEligible);
