@@ -84,7 +84,7 @@ const server = createServer(async (request, response) => {
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
       "Cross-Origin-Opener-Policy": "same-origin",
-      "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+      "Permissions-Policy": "camera=(self), microphone=(self), geolocation=()",
     });
     response.end(request.method === "HEAD" ? undefined : body);
   } catch {
