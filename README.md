@@ -51,6 +51,9 @@ npm run preview   # serve the production build on port 3000
 npm run test:responsive # 320/390/tablet/900/desktop layouts, focus, motion and camera presentation
 ```
 
+For a production build without Vite or Python, `node serve.mjs` serves `dist/`
+at <http://127.0.0.1:8080> with camera support and microphone disabled.
+
 ## Local voice runner
 
 The production app must be served by the loopback runner for voice. It serves `dist/` and the bounded endpoint on the same origin, binds only `127.0.0.1`, and does not download model weights.
@@ -86,6 +89,7 @@ src/pages/      Home, Teach, Remember, Recall, Library, object/location detail, 
 scripts/        Browser acceptance tests (main, voice and responsive)
 tests/          Python decoder and loopback endpoint tests
 local_voice_server.py  Static app + bounded local transcription endpoint
+serve.mjs       Dependency-free static fallback server (camera only, no voice)
 ```
 
 ## Documentation
