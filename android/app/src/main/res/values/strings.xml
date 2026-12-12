@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Memento</string>
+    <string name="assistant_service_label">Memento offline assistant</string>
 </resources>

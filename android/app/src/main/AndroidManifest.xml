@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No INTERNET permission: bundled assets are served through WebViewAssetLoader. -->
+    <!-- No INTERNET permission: Memento is strictly offline. -->
+    <!-- No RECEIVE_BOOT_COMPLETED: persistent wake never auto-starts on boot. -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Requested only when Speak is tapped; audio stays inside the on-device recognizer. -->
+    <!-- Requested only on explicit voice/wake action; audio stays strictly on-device in RAM. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Ordinary public microphone foreground service for opt-in persistent custom-name wake. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- API 33+ runtime permission for the ongoing Pause/Stop wake notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
@@ -30,6 +37,61 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Standard public Assist intent for system assistant chooser/shortcuts. -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
+
+        <activity
+            android:name=".AssistantActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".LibraryActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="false" />
+
+        <activity
+            android:name=".PrivacyActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="false" />
+
+        <!-- Privacy-safe locked acknowledgement; requests normal OS keyguard unlock before MainActivity. -->
+        <activity
+            android:name=".LockAckActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <!-- Public Android default Assistant VoiceInteractionService (RoleManager.ROLE_ASSISTANT). -->
+        <service
+            android:name=".MementoVoiceInteractionService"
+            android:exported="true"
+            android:label="@string/assistant_service_label"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction_service" />
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".MementoVoiceInteractionSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- Opt-in ordinary microphone foreground service for custom-name wake listening. -->
+        <service
+            android:name=".MementoWakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
     </application>
 </manifest>

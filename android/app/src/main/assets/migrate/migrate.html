@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Memento Offline Migration</title>
+</head>
+<body>
+<script>
+(function () {
+  "use strict";
+  var sink = window.MementoMigrationSink;
+  if (!sink) return;
+  if (location.origin !== "https://appassets.androidplatform.net") {
+    sink.onLegacyError("Unexpected origin.");
+    return;
+  }
+  if (typeof indexedDB === "undefined") {
+    sink.onLegacyError("IndexedDB unavailable.");
+    return;
+  }
+  try {
+    var upgradedFromEmpty = false;
+    var req = indexedDB.open("memento", 1);
+    req.onupgradeneeded = function () {
+      // If DB did not exist, do not create empty records; abort upgrade cleanly.
+      upgradedFromEmpty = true;
+      try { req.transaction.abort(); } catch (e) {}
+    };
+    req.onerror = function () {
+      if (upgradedFromEmpty) {
+        sink.onLegacyEmpty("No prior memento database existed.");
+      } else {
+        sink.onLegacyError("Failed to open prior memento IndexedDB.");
+      }
+    };
+    req.onsuccess = function () {
+      var db = req.result;
+      try {
+        if (!db.objectStoreNames.contains("memory")) {
+          db.close();
+          sink.onLegacyEmpty("No prior memory store found.");
+          return;
+        }
+        var tx = db.transaction("memory", "readonly");
+        var getReq = tx.objectStore("memory").get("all");
+        getReq.onsuccess = function () {
+          var data = getReq.result;
+          db.close();
+          if (!data || (!Array.isArray(data.locations) && !Array.isArray(data.objects) && !Array.isArray(data.placements))) {
+            sink.onLegacyEmpty("Prior store had no records.");
+            return;
+          }
+          var total = (data.locations ? data.locations.length : 0)
+            + (data.objects ? data.objects.length : 0)
+            + (data.placements ? data.placements.length : 0);
+          if (total === 0) {
+            sink.onLegacyEmpty("Prior store was empty.");
+            return;
+          }
+          sink.onLegacyDump(JSON.stringify(data));
+        };
+        getReq.onerror = function () {
+          db.close();
+          sink.onLegacyError("Failed reading prior memory key.");
+        };
+      } catch (err) {
+        try { db.close(); } catch (e) {}
+        sink.onLegacyError(String(err));
+      }
+    };
+  } catch (err) {
+    sink.onLegacyError(String(err));
+  }
+})();
+</script>
+</body>
+</html>

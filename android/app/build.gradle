@@ -10,19 +10,17 @@ android {
         applicationId 'com.memento.local'
         minSdk 26
         targetSdk 34
-        versionCode 2
-        versionName '1.1.0'
+        versionCode 3
+        versionName '2.0.0'
         ndk {
-            // The delivered demo targets the ARM64 phone. Dropping x86/x86_64
-            // removes unused emulator libraries and keeps the APK smaller.
+            // Target phone is ARM64 (Samsung SM-A576B).
             abiFilters 'arm64-v8a'
         }
     }
 
     buildTypes {
         debug {
-            // Demo/debug build is signed with the standard local debug keystore.
-            // No production signing key is committed.
+            // Local team signs with their stable keystore; no private signing key is committed.
             debuggable true
         }
         release {
@@ -39,23 +37,19 @@ android {
     buildFeatures {
         buildConfig false
     }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
-    implementation 'androidx.webkit:webkit:1.12.1'
     // Offline fallback when Android's own on-device English model is absent.
     // Both libraries and the bundled model are Apache-2.0; see
     // THIRD_PARTY_NOTICES.md in the repository root.
     implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
     testImplementation 'junit:junit:4.13.2'
-}
-
-// Optional refresh after `npm run build` at the repository root:
-//   ./gradlew syncWebAssets assembleDebug
-// The committed assets/www copy is the reproducible build input, so a clean
-// checkout does not need Node or dist/ to compile the APK.
-tasks.register('syncWebAssets', Sync) {
-    from rootProject.file('../dist')
-    into layout.projectDirectory.dir('src/main/assets/www')
+    // org.json for JVM unit tests (Android runtime provides org.json natively on device).
+    testImplementation 'org.json:json:20240303'
 }

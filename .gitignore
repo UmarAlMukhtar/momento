@@ -19,3 +19,11 @@ android/build/
 android/app/build/
 android/local.properties
 *.apk
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+*.bundle
+*.zip
+.manus*
