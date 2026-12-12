@@ -247,7 +247,13 @@ public class DialogueEngineTest {
 
     @Test
     public void cameraHereConfirmsVisualPlaceInsteadOfReusingLastActivePlace() {
-        MemoryModels.MemorySnapshot data = sampleSnapshot();
+        MemoryModels.MemorySnapshot sample = sampleSnapshot();
+        MemoryModels.MemorySnapshot data = new MemoryModels.MemorySnapshot(
+                sample.locations, sample.objects,
+                Collections.singletonList(new MemoryModels.PlacementRecord(
+                        "pl-before-camera", "obj-keys", "loc-office", "",
+                        "2026-10-03T08:00:00Z", "command", null)));
+        assertEquals("loc-office", data.latestPlacement("obj-keys").locationId);
         DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-office", 500L, true);
         DialogueEngine.Transition suggested = DialogueEngine.handleUtterance(
                 state, data, "keys here", DialogueEngine.Source.VOICE, false, false, state.turnId,
@@ -260,6 +266,7 @@ public class DialogueEngineTest {
                 suggested.state, data, "yes", DialogueEngine.Source.VOICE, false, false,
                 suggested.state.turnId, 2_000L, false, "Nova");
         assertEquals("loc-bed-table", accepted.effect.proposal.locationId);
+        assertEquals("obj-keys", accepted.effect.proposal.existingObjectId);
 
         DialogueEngine.Transition redirected = DialogueEngine.handleUtterance(
                 suggested.state, data, "in the OFFice", DialogueEngine.Source.VOICE, false, false,
@@ -316,6 +323,134 @@ public class DialogueEngineTest {
                 state, data, "keys here", DialogueEngine.Source.TYPED, false, false,
                 state.turnId, 1_000L, false, "Nova");
         assertEquals("loc-office", typeOnly.effect.proposal.locationId);
+    }
+
+    @Test
+    public void cameraAbstentionResolvesSpokenPlaceOnlyToOneExistingOption() {
+        MemoryModels.LocationRecord workspace = new MemoryModels.LocationRecord(
+                "loc-workspace", "Workspace", MemoryModels.LocationKind.ROOM, null,
+                "2026-10-01T10:00:00Z", "2026-10-01T10:00:00Z", null);
+        MemoryModels.LocationRecord office = new MemoryModels.LocationRecord(
+                "loc-office", "Office", MemoryModels.LocationKind.ROOM, null,
+                "2026-10-01T10:00:00Z", "2026-10-01T10:00:00Z", null);
+        MemoryModels.ObjectRecord keys = new MemoryModels.ObjectRecord(
+                "obj-keys", "Keys", Collections.emptyList(),
+                "2026-10-01T10:10:00Z", "2026-10-02T08:00:00Z");
+        MemoryModels.PlacementRecord previous = new MemoryModels.PlacementRecord(
+                "pl-keys", "obj-keys", "loc-office", "",
+                "2026-10-02T08:00:00Z", "command", null);
+        MemoryModels.MemorySnapshot data = new MemoryModels.MemorySnapshot(
+                Arrays.asList(workspace, office), Collections.singletonList(keys),
+                Collections.singletonList(previous));
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-office", 500L, true);
+
+        DialogueEngine.Transition abstained = DialogueEngine.handleUtterance(
+                state, data, "Keys here", DialogueEngine.Source.VOICE, false, false, state.turnId,
+                1_000L, false, "Nova", new DialogueEngine.VisualPlacement(null));
+        assertEquals(DialogueEngine.Phase.FOLLOWUP, abstained.state.phase);
+        assertEquals(2, abstained.state.followUp.options.size());
+        assertEquals("Keys", abstained.state.followUp.pendingObjectName);
+        assertEquals("obj-keys", abstained.state.followUp.pendingExistingObjectId);
+        assertNull(abstained.effect.proposal);
+
+        for (String answer : Arrays.asList("work space", "my workspace", "my work space")) {
+            DialogueEngine.Transition chosen = DialogueEngine.handleUtterance(
+                    abstained.state, data, answer, DialogueEngine.Source.VOICE, false, false,
+                    abstained.state.turnId, 2_000L, false, "Nova");
+            assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, chosen.effect.kind);
+            assertEquals("loc-workspace", chosen.effect.proposal.locationId);
+            assertEquals("obj-keys", chosen.effect.proposal.existingObjectId);
+            assertEquals("Keys", chosen.effect.proposal.objectName);
+            assertNull(chosen.state.followUp);
+        }
+
+        MemoryModels.LocationRecord spacedWorkspace = new MemoryModels.LocationRecord(
+                "loc-spaced-workspace", "Work Space", MemoryModels.LocationKind.ROOM, null,
+                "2026-10-01T10:00:00Z", "2026-10-01T10:00:00Z", null);
+        MemoryModels.MemorySnapshot reverseSpacingData = new MemoryModels.MemorySnapshot(
+                Arrays.asList(spacedWorkspace, office), Collections.singletonList(keys),
+                Collections.singletonList(previous));
+        DialogueEngine.State reverseSpacingState = DialogueEngine.createInitialState(
+                "Nova", "loc-office", 500L, true);
+        DialogueEngine.Transition reverseAbstained = DialogueEngine.handleUtterance(
+                reverseSpacingState, reverseSpacingData, "Keys here", DialogueEngine.Source.VOICE,
+                false, false, reverseSpacingState.turnId, 1_000L, false, "Nova",
+                new DialogueEngine.VisualPlacement(null));
+        DialogueEngine.Transition reverseChosen = DialogueEngine.handleUtterance(
+                reverseAbstained.state, reverseSpacingData, "workspace", DialogueEngine.Source.VOICE,
+                false, false, reverseAbstained.state.turnId, 2_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, reverseChosen.effect.kind);
+        assertEquals("loc-spaced-workspace", reverseChosen.effect.proposal.locationId);
+        assertEquals("obj-keys", reverseChosen.effect.proposal.existingObjectId);
+
+        for (String answer : Arrays.asList("no", "I don't know")) {
+            DialogueEngine.Transition cancelled = DialogueEngine.handleUtterance(
+                    abstained.state, data, answer, DialogueEngine.Source.VOICE, false, false,
+                    abstained.state.turnId, 2_000L, false, "Nova");
+            assertEquals(DialogueEngine.Phase.IDLE, cancelled.state.phase);
+            assertNull(cancelled.state.followUp);
+            assertNull(cancelled.effect.proposal);
+        }
+
+        MemoryModels.LocationRecord otherPlace = new MemoryModels.LocationRecord(
+                "loc-other", "Other", MemoryModels.LocationKind.OTHER, null,
+                "2026-10-01T10:05:00Z", "2026-10-01T10:05:00Z", null);
+        MemoryModels.LocationRecord chair = new MemoryModels.LocationRecord(
+                "loc-chair", "Chair", MemoryModels.LocationKind.FURNITURE, null,
+                "2026-10-01T10:05:00Z", "2026-10-01T10:05:00Z", null);
+        MemoryModels.MemorySnapshot withOther = new MemoryModels.MemorySnapshot(
+                Arrays.asList(workspace, office, chair, otherPlace), data.objects, data.placements);
+        DialogueEngine.Transition choices = DialogueEngine.handleUtterance(
+                state, withOther, "Keys here", DialogueEngine.Source.VOICE, false, false, state.turnId,
+                1_000L, false, "Nova", new DialogueEngine.VisualPlacement(null));
+        for (String answer : Arrays.asList("work", "space", "chairman", "other", "yes")) {
+            DialogueEngine.Transition rejected = DialogueEngine.handleUtterance(
+                    choices.state, withOther, answer, DialogueEngine.Source.VOICE, false, false,
+                    choices.state.turnId, 2_000L, false, "Nova");
+            assertNull(answer, rejected.effect.proposal);
+            assertNull(answer, rejected.state.followUp);
+        }
+        assertEquals(2, data.locations.size());
+    }
+
+    @Test
+    public void cameraAbstentionDoesNotChooseBetweenDuplicatePlaceNames() {
+        MemoryModels.LocationRecord home = new MemoryModels.LocationRecord(
+                "loc-home", "Home", MemoryModels.LocationKind.HOME, null,
+                "2026-10-01T10:00:00Z", "2026-10-01T10:00:00Z", null);
+        MemoryModels.LocationRecord office = new MemoryModels.LocationRecord(
+                "loc-office", "Office", MemoryModels.LocationKind.ROOM, null,
+                "2026-10-01T10:00:00Z", "2026-10-01T10:00:00Z", null);
+        MemoryModels.LocationRecord homeWorkspace = new MemoryModels.LocationRecord(
+                "loc-home-workspace", "Workspace", MemoryModels.LocationKind.ROOM, "loc-home",
+                "2026-10-01T10:05:00Z", "2026-10-01T10:05:00Z", null);
+        MemoryModels.LocationRecord officeWorkspace = new MemoryModels.LocationRecord(
+                "loc-office-workspace", "Work Space", MemoryModels.LocationKind.ROOM, "loc-office",
+                "2026-10-01T10:06:00Z", "2026-10-01T10:06:00Z", null);
+        MemoryModels.ObjectRecord keys = new MemoryModels.ObjectRecord(
+                "obj-keys", "Keys", Collections.emptyList(),
+                "2026-10-01T10:10:00Z", "2026-10-02T08:00:00Z");
+        MemoryModels.MemorySnapshot data = new MemoryModels.MemorySnapshot(
+                Arrays.asList(home, office, homeWorkspace, officeWorkspace),
+                Collections.singletonList(keys), Collections.emptyList());
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-office", 500L, true);
+        DialogueEngine.Transition abstained = DialogueEngine.handleUtterance(
+                state, data, "Keys here", DialogueEngine.Source.VOICE, false, false, state.turnId,
+                1_000L, false, "Nova", new DialogueEngine.VisualPlacement(null));
+
+        DialogueEngine.Transition ambiguous = DialogueEngine.handleUtterance(
+                abstained.state, data, "workspace", DialogueEngine.Source.VOICE, false, false,
+                abstained.state.turnId, 2_000L, false, "Nova");
+        assertNull(ambiguous.effect.proposal);
+        assertNull(ambiguous.state.followUp);
+        DialogueEngine.Transition explicitPath = DialogueEngine.handleUtterance(
+                abstained.state, data, "office workspace", DialogueEngine.Source.VOICE, false, false,
+                abstained.state.turnId, 2_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, explicitPath.effect.kind);
+        assertEquals("loc-office-workspace", explicitPath.effect.proposal.locationId);
+        assertEquals("obj-keys", explicitPath.effect.proposal.existingObjectId);
+        assertEquals(0, data.placements.size());
+        assertEquals(4, data.locations.size());
     }
 
     @Test

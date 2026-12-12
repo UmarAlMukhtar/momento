@@ -1281,17 +1281,21 @@ public final class DialogueEngine {
             MemoryModels.MemorySnapshot data, String answer) {
         String phrase = answer.replaceFirst("(?i)^(?:on|in|at|by)\\s+", "")
                 .replaceFirst("(?i)^your\\s+", "");
-        String name = TextNorm.normalize(TextNorm.stripPossessive(phrase));
-        if (name.isEmpty()) return null;
+        String name = foldVisualLocation(TextNorm.stripPossessive(phrase));
+        if (name.isEmpty() || "other".equals(name)) return null;
         MemoryModels.LocationRecord match = null;
         for (MemoryModels.LocationRecord location : data.locations) {
-            if (name.equals(TextNorm.normalize(location.name))
-                    || name.equals(TextNorm.normalize(data.locationPath(location.id)))) {
+            if (name.equals(foldVisualLocation(location.name))
+                    || name.equals(foldVisualLocation(data.locationPath(location.id)))) {
                 if (match != null) return null;
                 match = location;
             }
         }
         return match;
+    }
+
+    private static String foldVisualLocation(String phrase) {
+        return TextNorm.normalize(phrase).replace(" ", "");
     }
 
     private static MemoryModels.LocationRecord matchUniqueLocationFromOptions(
