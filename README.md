@@ -72,3 +72,4 @@ scripts/        Browser acceptance test
 - [architecture.md](architecture.md) — system design, data model, recall algorithm, design direction, Phase 2 integration points.
 - [requirements.md](requirements.md) — Phase 1 product requirements and constraints.
 - [DEVELOPMENT.md](DEVELOPMENT.md) — implemented functionality, test results, limitations and Phase 2 notes.
+- [PHASE2.md](PHASE2.md) — integration architecture for local Qwen3-VL vision and Whisper speech (design only).
