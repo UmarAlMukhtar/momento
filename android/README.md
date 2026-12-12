@@ -7,7 +7,7 @@ The Android app uses native Java views, Camera2 for optional stills, and SQLite 
 | Requirement | Value |
 | --- | --- |
 | Application ID | `com.memento.local` |
-| Version | `2.0.3` (version code 7) |
+| Version | `2.0.4` (version code 8) |
 | Minimum Android | Android 8.0 (API 26) |
 | Compile and target SDK | API 34 |
 | APK architecture | ARM64 (`arm64-v8a`) |
@@ -44,6 +44,8 @@ Keep **Nova** or choose a wake name during setup. Allow the microphone for voice
 To teach a second angle, point the camera at the same place from a different position, repeat its name, and wait for “Visual cue saved.” Nova keeps up to three views from the latest framing plus one previous view when it’s distinct. Visual cues saved in 2.0.2 still work. For a place without a visual cue, teach it once with the camera on.
 
 Tap the amber globe to start or stop listening, the keyboard icon to type, or the camera icon to capture a photo for review. Tap the current place to change it or **×** to close the session. Use the upper-right menu to turn off the camera or mute and unmute replies. Spoken replies use the phone's media volume and require an installed offline English text-to-speech voice.
+
+Open the place dropdown at the top of the viewfinder. The checkmark shows your current place. Select **No place** to clear it, or use the full path to distinguish similar names.
 
 Use **Talk to Nova** to start a voice session manually or **Type** to run the same commands with the keyboard. Restart the app and check that the placement still appears in the memory library.
 

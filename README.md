@@ -2,7 +2,7 @@
 
 Memento helps you remember where you left everyday objects. Use voice or text to teach **Nova** a place, save an item there, and ask about it later. Built for TechX CogniCraft 2026.
 
-[Download the Android preview](https://github.com/UmarAlMukhtar/momento/releases/download/v2.0.3-preview.1/Memento-Android-2.0.3.apk) · [Release notes and checksum](https://github.com/UmarAlMukhtar/momento/releases/tag/v2.0.3-preview.1) · [Memento website](https://memento-nvhrjt3g.manus.space)
+[Download the Android preview](https://github.com/UmarAlMukhtar/momento/releases/download/v2.0.4-preview.1/Memento-Android-2.0.4.apk) · [Release notes and checksum](https://github.com/UmarAlMukhtar/momento/releases/tag/v2.0.4-preview.1) · [Memento website](https://memento-nvhrjt3g.manus.space)
 
 ![Demo preview showing keys on a study table and the time of the saved placement](screenshots/memento-preview.jpg)
 
@@ -48,7 +48,7 @@ If an earlier Android installation has WebView records, the native app offers a 
 
 ## Download website
 
-The site presents Memento on one responsive page. The two actions open this repository and download a signed Android preview from GitHub Releases. Use the release link at the top of this README for 2.0.3. The page does not access the camera, microphone, or browser memory library.
+The site presents Memento on one responsive page. The two actions open this repository and download a signed Android preview from GitHub Releases. Use the release link at the top of this README for 2.0.4. The page does not access the camera, microphone, or browser memory library.
 
 Use Node.js 20 or newer to run it locally.
 
