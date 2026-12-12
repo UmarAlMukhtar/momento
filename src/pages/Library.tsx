@@ -5,6 +5,7 @@ import { PageHeader } from "../components/Fields";
 import { ArrowRightIcon, BoxIcon, LayersIcon, SearchIcon } from "../components/Icons";
 import { locationPath, objectPlacements } from "../engine/locations";
 import { searchMemories } from "../engine/search";
+import { locationLink, objectLink } from "../lib/navigation";
 import { formatRelative } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
@@ -111,7 +112,7 @@ export function Library() {
               {objects.map(({ object, placement, count }) => (
                 <li key={object.id}>
                   <Link
-                    to={`/library/objects/${object.id}`}
+                    {...objectLink(object.id)}
                     className="flex min-h-[5rem] items-center gap-4 px-4 py-4 transition-colors hover:bg-paper sm:px-5"
                   >
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-paper-sunken text-ink-soft">
@@ -174,7 +175,7 @@ export function Library() {
               {places.map(({ location, children, placementsHere, path }) => (
                 <li key={location.id}>
                   <Link
-                    to={`/library/locations/${location.id}`}
+                    {...locationLink(location.id)}
                     className="flex min-h-[5rem] items-center gap-4 px-4 py-4 transition-colors hover:bg-paper sm:px-5"
                   >
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-paper-sunken text-ink-soft">

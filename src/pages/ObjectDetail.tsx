@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Dialog } from "../components/Dialog";
 import { EmptyState } from "../components/EmptyState";
@@ -8,11 +8,13 @@ import { ClockIcon, MapPinIcon, PencilIcon, TrashIcon } from "../components/Icon
 import { LocationSelect } from "../components/LocationSelect";
 import { locationPath, objectPlacements } from "../engine/locations";
 import type { Placement } from "../engine/types";
+import { recallLink, rememberLink, useObjectView } from "../lib/navigation";
 import { formatAbsolute, formatRecorded, provenanceLabel } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
 export function ObjectDetail() {
-  const { objectId = "" } = useParams();
+  const view = useObjectView();
+  const objectId = view?.objectId ?? "";
   const navigate = useNavigate();
   const { data, correctPlacement, deletePlacement, forgetObject, updateObject, notify } = useMemory();
 
@@ -32,6 +34,22 @@ export function ObjectDetail() {
   const [deletingPlacement, setDeletingPlacement] = useState<Placement | null>(null);
   const [forgetting, setForgetting] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  if (!view) {
+    return (
+      <EmptyState
+        title="Open an object from the Memory Library"
+        action={
+          <Link to="/library" className="btn-primary">
+            Back to the Memory Library
+          </Link>
+        }
+      >
+        Object details are kept in local navigation state rather than the address bar. After a
+        reload or a direct visit, choose the object again from the library.
+      </EmptyState>
+    );
+  }
 
   if (!object) {
     return (
@@ -135,12 +153,12 @@ export function ObjectDetail() {
           Edit name or aliases
         </button>
         <Link
-          to={`/remember?objectName=${encodeURIComponent(object.name)}`}
+          {...rememberLink({ objectName: object.name })}
           className="btn-secondary"
         >
           Record a new placement
         </Link>
-        <Link to={`/recall?q=${encodeURIComponent(`Where are my ${object.name}?`)}`} className="btn-quiet">
+        <Link {...recallLink(`Where are my ${object.name}?`)} className="btn-quiet">
           Recall this object →
         </Link>
       </div>
@@ -186,7 +204,7 @@ export function ObjectDetail() {
             All placements for this object have been deleted. Record where it is now to restore an
             answer.
           </p>
-          <Link to={`/remember?objectName=${encodeURIComponent(object.name)}`} className="btn-primary mt-4">
+          <Link {...rememberLink({ objectName: object.name })} className="btn-primary mt-4">
             Remember it now
           </Link>
         </div>

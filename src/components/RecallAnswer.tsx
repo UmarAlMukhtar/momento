@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import type { RecallResult } from "../engine/types";
+import { objectLink, rememberLink } from "../lib/navigation";
 import { formatRecorded, provenanceLabel } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 import { ClockIcon, MapPinIcon } from "./Icons";
@@ -40,7 +41,7 @@ export function RecallAnswer({
                 .slice()
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map((object) => (
-                  <Link key={object.id} to={`/library/objects/${object.id}`} className="chip">
+                  <Link key={object.id} {...objectLink(object.id)} className="chip">
                     {object.name}
                   </Link>
                 ))}
@@ -49,7 +50,7 @@ export function RecallAnswer({
         ) : null}
         {phrase ? (
           <div className="mt-6 flex flex-wrap gap-3">
-            <Link to={`/remember?objectName=${encodeURIComponent(phrase)}`} className="btn-primary">
+            <Link {...rememberLink({ objectName: phrase })} className="btn-primary">
               Remember it now
             </Link>
             <Link to="/teach" className="btn-secondary">
@@ -109,10 +110,10 @@ export function RecallAnswer({
           so it can answer next time.
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
-          <Link to={`/remember?objectName=${encodeURIComponent(object.name)}`} className="btn-primary">
+          <Link {...rememberLink({ objectName: object.name })} className="btn-primary">
             Remember it now
           </Link>
-          <Link to={`/library/objects/${object.id}`} className="btn-secondary">
+          <Link {...objectLink(object.id)} className="btn-secondary">
             View object
           </Link>
         </div>
@@ -168,13 +169,13 @@ export function RecallAnswer({
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <Link to={`/library/objects/${object.id}`} className="btn-secondary">
+          <Link {...objectLink(object.id)} className="btn-secondary">
             {placementCount && placementCount > 1
               ? `View history (${placementCount} placements)`
               : "View object history"}
           </Link>
           <Link
-            to={`/remember?objectName=${encodeURIComponent(object.name)}&locationId=${placement.locationId}`}
+            {...rememberLink({ objectName: object.name, locationId: placement.locationId })}
             className="btn-quiet"
           >
             Record a new location

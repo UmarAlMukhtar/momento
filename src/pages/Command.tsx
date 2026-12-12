@@ -14,6 +14,7 @@ import type {
   RecallResult,
   RememberDraft,
 } from "../engine/types";
+import { locationLink, objectLink, rememberLink, teachLink } from "../lib/navigation";
 import { formatAbsolute, formatRecorded } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
@@ -588,7 +589,7 @@ function CommandEntry({
           <div>
             <p className="font-semibold text-ink">Place added</p>
             <p className="mt-1 font-display text-xl text-ink">{entry.path}</p>
-            <Link to={`/library/locations/${entry.locationId}`} className="btn-quiet mt-2 -ml-3">
+            <Link {...locationLink(entry.locationId)} className="btn-quiet mt-2 -ml-3">
               View this place →
             </Link>
           </div>
@@ -636,7 +637,7 @@ function CommandEntry({
             </p>
             <p className="mt-1 text-sm text-ink-muted">{formatRecorded(entry.recordedAt)}</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Link to={`/library/objects/${entry.objectId}`} className="btn-secondary min-h-11 text-sm">
+              <Link {...objectLink(entry.objectId)} className="btn-secondary min-h-11 text-sm">
                 View history
               </Link>
               <Link to="/recall" className="btn-quiet min-h-11 text-sm">
@@ -660,7 +661,7 @@ function CommandEntry({
             <div className="mt-3 flex flex-wrap gap-2">
               {entry.phrase ? (
                 <Link
-                  to={`/teach?name=${encodeURIComponent(entry.phrase)}&parent=${contextId}`}
+                  {...teachLink({ name: entry.phrase, parentId: contextId })}
                   className="btn-primary min-h-11 text-sm"
                 >
                   Teach “{entry.phrase}”
@@ -671,7 +672,7 @@ function CommandEntry({
                 </Link>
               )}
               <Link
-                to={`/remember?objectName=${encodeURIComponent(entry.objectName)}`}
+                {...rememberLink({ objectName: entry.objectName })}
                 className="btn-secondary min-h-11 text-sm"
               >
                 Use the form instead

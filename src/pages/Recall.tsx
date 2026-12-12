@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { PageHeader } from "../components/Fields";
 import { SearchIcon } from "../components/Icons";
 import { RecallAnswer } from "../components/RecallAnswer";
 import type { RecallResult } from "../engine/types";
+import { useConsumedPrefill } from "../lib/navigation";
 import { useMemory } from "../state/MemoryProvider";
 
 export function Recall() {
   const { data, recall } = useMemory();
-  const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const prefill = useConsumedPrefill("recall");
+  const [query, setQuery] = useState(prefill?.query ?? "");
   const [result, setResult] = useState<RecallResult | null>(null);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -26,14 +27,10 @@ export function Recall() {
   }
 
   useEffect(() => {
-    const initial = searchParams.get("q");
-    if (initial) {
-      setQuery(initial);
-      void ask(initial);
-    }
-    // Only run when the URL question changes.
+    if (prefill?.query) void ask(prefill.query);
+    // Prefill is consumed once and is null after a reload or direct visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [prefill]);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();

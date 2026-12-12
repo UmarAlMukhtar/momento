@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { EmptyState, InlineMessage } from "../components/EmptyState";
 import { Field, PageHeader } from "../components/Fields";
@@ -7,16 +7,17 @@ import { BoxIcon, CheckIcon, ClockIcon, MapPinIcon } from "../components/Icons";
 import { LocationSelect } from "../components/LocationSelect";
 import { flattenLocations } from "../engine/locations";
 import { matchObject } from "../engine/engine";
+import { objectLink, recallLink, useConsumedPrefill } from "../lib/navigation";
 import { formatAbsolute } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
 export function Remember() {
   const { data, remember, notify } = useMemory();
-  const [searchParams] = useSearchParams();
+  const prefill = useConsumedPrefill("remember");
 
-  const [objectName, setObjectName] = useState(searchParams.get("objectName") ?? "");
+  const [objectName, setObjectName] = useState(prefill?.objectName ?? "");
   const [aliases, setAliases] = useState("");
-  const [locationId, setLocationId] = useState(searchParams.get("locationId") ?? "");
+  const [locationId, setLocationId] = useState(prefill?.locationId ?? "");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -131,10 +132,10 @@ export function Remember() {
                   the Recall page.
                 </p>
                 <div className="mt-3 flex flex-wrap gap-3">
-                  <Link to={`/recall?q=${encodeURIComponent(saved.objectName)}`} className="btn-primary min-h-11 px-4 text-sm">
+                  <Link {...recallLink(saved.objectName)} className="btn-primary min-h-11 px-4 text-sm">
                     Recall it
                   </Link>
-                  <Link to={`/library/objects/${saved.objectId}`} className="btn-quiet min-h-11 text-sm">
+                  <Link {...objectLink(saved.objectId)} className="btn-quiet min-h-11 text-sm">
                     View its history
                   </Link>
                 </div>

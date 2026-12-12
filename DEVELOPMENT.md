@@ -26,7 +26,15 @@ A single text box parses four intents with regular expressions and no model. It 
 
 ### Privacy Centre
 
-Counts of stored places, objects and placements; plain-language limits (no encryption claim, clearing browser data can erase memories, this browser only); a list of things the app does not do; a local JSON export; and a clear-all action requiring the word `DELETE`. Individual deletion is available throughout the library. The app does not call `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon`, `getUserMedia`, `MediaRecorder` or geolocation — verified by a source scan and by the browser network audit.
+Counts of stored places, objects and placements; plain-language limits (no encryption claim, clearing browser data can erase memories, this browser only); a list of things the app does not do; a local JSON export; and a clear-all action requiring the word `DELETE`. Individual deletion is available throughout the library. It also explains that names, aliases, notes, questions and IDs never enter the address bar, and that an old bookmarked URL can reach a host before JavaScript sanitizes it. The app does not call `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon`, `getUserMedia`, `MediaRecorder` or geolocation — verified by a source scan and by the browser network audit.
+
+### URL privacy
+
+Navigation never writes memory content or private identifiers into a URL. The “Recall it”, “Record a new location”, “Remember it now”, “View history” and related shortcuts pass typed payloads through React Router's local navigation state to clean routes such as `/recall`, `/remember`, `/library/object` and `/library/location`. Prefill is consumed once and the history entry is replaced with empty state, so a reload gives an empty form. Detail views keep only an opaque object or place ID in local state; a direct visit or refresh without that state shows a safe “choose it from the library” message. No form uses a GET method, and the four forms call `preventDefault()`.
+
+At boot, `scrubLegacyAddressBar()` runs before `BrowserRouter` mounts. It removes every query string, drops content hashes (preserving only `#main` for the skip link) and collapses legacy `/library/objects/:id` or `/library/locations/:id` paths to `/library`, without reading, decoding or displaying what was removed. A `UrlPrivacyBoundary` repeats the sanitization on every router navigation. The document declares `<meta name="referrer" content="no-referrer">`, and the standalone server sends `Referrer-Policy: no-referrer`.
+
+The residual risk is explicit: a browser must request a bookmarked URL before any JavaScript runs. If an old bookmark contains `?q=…` or an ID path, the host or proxy can see it in its access log even though the app immediately replaces the address. The Privacy Centre tells users to remove old bookmarks or use a local standalone build.
 
 ## Architecture summary
 
@@ -34,19 +42,20 @@ Pages talk to a React context, which calls `MemoryEngine`. The engine validates 
 
 ## Automated tests
 
-Run with `npm test`. Last result: **3 test files, 34 tests, all passing.**
+Run with `npm test`. Last result: **4 test files, 41 tests, all passing.**
 
 | Suite | Tests | Coverage |
 | --- | --- | --- |
 | `src/engine/parser.test.ts` | 20 | All four command intents, prepositions, aliases, punctuation, filler, unknown/empty/help, kind inference |
 | `src/engine/engine.test.ts` | 11 | Full acceptance flow at engine level, hierarchy, duplicates, rename, cascading delete, aliases, typos, ambiguity, latest-placement ordering, corrections, object editing, clear-all |
 | `src/storage/indexedDb.test.ts` | 3 | Persistence across a simulated refresh, clear-all, empty profile |
+| `src/lib/urlPrivacy.test.ts` | 7 | Query strings, content hashes, legacy ID paths, clean detail routes, skip-link preservation |
 
 TypeScript passes with strict mode, `noUnusedLocals` and `noUnusedParameters` (`npm run typecheck`). The production build succeeds (`npm run build`).
 
 ## Browser acceptance results
 
-The script `scripts/acceptance.mjs` runs the production build in headless Chromium with a fresh browser profile and a 390 × 844 viewport. Last result: **23 of 23 checks passed.**
+The script `scripts/acceptance.mjs` runs the production build in headless Chromium with a fresh browser profile and a 390 × 844 viewport. Last result: **38 of 38 checks passed.**
 
 | Brief step | Result | Evidence from the run |
 | --- | --- | --- |
@@ -62,6 +71,8 @@ The script `scripts/acceptance.mjs` runs the production build in headless Chromi
 | 10. Delete Keys and history | Pass | Confirmation names object and 2 placements; library shows it gone |
 | 11. Recall unknown object | Pass | “I don’t have a memory for ‘keys’ yet” + “I won’t guess” |
 | 12. Inspect network requests | Pass | 46 requests, all same-origin application assets; no personal content in URLs or console; 0 page errors |
+
+URL-privacy regressions use the unique markers `ZirconHarbor` (object), `cobaltlantern9` (alias), `brass-heron-42` (note) and `MarlinNook` (place). They verify that the production Recall shortcut lands on `/recall` with no query and no marker in history state; reload gives an empty form; object detail lands on `/library/object` with no ID; reload still works from local state; the prefilled Remember form uses local state and clears on reload; a legacy `?q=ZirconHarbor&note=…` URL is replaced before rendering while its initial HTTP 200 document GET is recorded as the documented host exposure; a legacy ID path collapses to `/library`; normal request URLs, bodies and headers contain no markers or UUIDs; and there are no WebSockets or frames.
 
 Additional command-interface checks in the same run: teaching “This is my reading nook.” under Bedroom, confirming “Remember my glasses are on the study table.”, recalling it with “Recorded through the command box”, and asking for a missing place (“garden bench”) instead of guessing.
 
@@ -86,6 +97,7 @@ A separate responsive check loaded all seven main routes at 320, 390, 768 and 12
 - **Location deletion is cascading.** Deleting a place removes descendant places and all placements recorded in them. Objects remain, but their histories lose those entries.
 - **No undo.** Deletions are immediate after confirmation. There is no recycle bin.
 - **No photographic evidence.** Phase 1 stores text only, by design.
+- **Old bookmarks can reach the host first.** A URL saved by an earlier build may contain a query or ID. The browser sends that document request before JavaScript can replace the address, so a host or proxy may log it. The app removes the value before reading it and never displays it; removing old bookmarks or running the standalone build locally avoids the exposure.
 
 ## Phase 2 integration points
 

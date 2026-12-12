@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Dialog } from "../components/Dialog";
 import { EmptyState } from "../components/EmptyState";
@@ -7,11 +7,13 @@ import { Field, PageHeader } from "../components/Fields";
 import { BoxIcon, LayersIcon, PencilIcon, TrashIcon } from "../components/Icons";
 import { descendantIds, flattenLocations, locationPath, objectPlacements } from "../engine/locations";
 import { locationKindLabel } from "../engine/types";
+import { locationLink, objectLink, rememberLink, teachLink, useLocationView } from "../lib/navigation";
 import { formatRecorded } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
 export function LocationDetail() {
-  const { locationId = "" } = useParams();
+  const view = useLocationView();
+  const locationId = view?.locationId ?? "";
   const navigate = useNavigate();
   const { data, renameLocation, deleteLocation, notify } = useMemory();
   const location = data.locations.find((l) => l.id === locationId);
@@ -22,6 +24,22 @@ export function LocationDetail() {
   const [renameError, setRenameError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  if (!view) {
+    return (
+      <EmptyState
+        title="Open a place from the Memory Library"
+        action={
+          <Link to="/library" className="btn-primary">
+            Back to the Memory Library
+          </Link>
+        }
+      >
+        Place details are kept in local navigation state rather than the address bar. After a
+        reload or a direct visit, choose the place again from the library.
+      </EmptyState>
+    );
+  }
 
   if (!location) {
     return (
@@ -98,10 +116,10 @@ export function LocationDetail() {
           <PencilIcon className="h-4 w-4" />
           Rename place
         </button>
-        <Link to={`/remember?locationId=${location.id}`} className="btn-secondary">
+        <Link {...rememberLink({ locationId: location.id })} className="btn-secondary">
           Remember something here
         </Link>
-        <Link to={`/teach?parent=${location.id}`} className="btn-quiet">
+        <Link {...teachLink({ parentId: location.id })} className="btn-quiet">
           Add a place inside →
         </Link>
       </div>
@@ -115,7 +133,7 @@ export function LocationDetail() {
             {children.map((child) => (
               <li key={child.location.id}>
                 <Link
-                  to={`/library/locations/${child.location.id}`}
+                  {...locationLink(child.location.id)}
                   className="flex min-h-12 items-center gap-3 px-4 py-3.5 hover:bg-paper"
                 >
                   <LayersIcon className="h-4 w-4 shrink-0 text-ink-faint" />
@@ -141,7 +159,7 @@ export function LocationDetail() {
             <p className="muted mt-1">
               When you remember an object at {location.name}, it will appear here.
             </p>
-            <Link to={`/remember?locationId=${location.id}`} className="btn-primary mt-4">
+            <Link {...rememberLink({ locationId: location.id })} className="btn-primary mt-4">
               Remember an object here
             </Link>
           </div>
@@ -150,7 +168,7 @@ export function LocationDetail() {
             {objectsHere.map(({ object, placement }) => (
               <li key={object.id}>
                 <Link
-                  to={`/library/objects/${object.id}`}
+                  {...objectLink(object.id)}
                   className="flex min-h-[4.5rem] items-center gap-3 px-4 py-4 hover:bg-paper sm:px-5"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper-sunken text-ink-soft">

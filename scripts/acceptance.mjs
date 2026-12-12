@@ -254,6 +254,217 @@ try {
   record("C5. Missing place is asked for, not guessed", true, "offers Teach “garden bench”");
   await page.screenshot({ path: `${SHOTS}/command.png`, fullPage: true });
 
+  // ------------------------------------------------------ URL privacy regressions
+  // Unique markers that must never appear in a URL, query, hash, referrer,
+  // request body or WebSocket frame created by normal app navigation.
+  const OBJECT = "ZirconHarbor";
+  const ALIAS = "cobaltlantern9";
+  const NOTE = "brass-heron-42";
+  const PLACE = "MarlinNook";
+  const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const markerPattern = new RegExp(`${OBJECT}|${ALIAS}|${NOTE}|${PLACE}`, "i");
+
+  const privacyContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const privacyPage = await privacyContext.newPage();
+  const privacyRequests = [];
+  const privacySockets = [];
+  const privacyFrames = [];
+  privacyPage.on("request", (request) => {
+    privacyRequests.push({
+      url: request.url(),
+      method: request.method(),
+      type: request.resourceType(),
+      body: request.postData() ?? "",
+      headers: request.headers(),
+    });
+  });
+  privacyPage.on("websocket", (socket) => {
+    privacySockets.push(socket.url());
+    socket.on("framesent", (frame) => privacyFrames.push(String(frame.payload ?? frame)));
+    socket.on("framereceived", (frame) => privacyFrames.push(String(frame.payload ?? frame)));
+  });
+
+  await privacyPage.goto(`${BASE}/teach`);
+  await privacyPage.getByLabel("What is this place called?").fill(PLACE);
+  await privacyPage.getByRole("button", { name: "Add this place" }).click();
+  await privacyPage.getByRole("link", { name: PLACE, exact: true }).waitFor();
+
+  await privacyPage.goto(`${BASE}/remember`);
+  await privacyPage.getByLabel("What is the object?").fill(OBJECT);
+  await privacyPage.getByLabel("Other names for it").fill(ALIAS);
+  await privacyPage.getByLabel("Where is it?").selectOption({ label: PLACE });
+  await privacyPage.getByLabel("Any detail that helps").fill(NOTE);
+  await privacyPage.getByRole("button", { name: "Review placement" }).click();
+  await privacyPage.getByRole("button", { name: "Confirm and save" }).click();
+  await privacyPage.getByText("Saved to this browser").waitFor();
+
+  // Shortcut: Remember → "Recall it".
+  await privacyPage.getByRole("link", { name: "Recall it" }).click();
+  await privacyPage.locator("article").filter({ hasText: "Last confirmed location" }).waitFor();
+  const shortcutUrl = privacyPage.url();
+  const shortcutState = JSON.stringify(await privacyPage.evaluate(() => history.state));
+  record(
+    "P1. Recall shortcut uses a clean URL",
+    shortcutUrl === `${BASE}/recall` &&
+      !shortcutUrl.includes("?") &&
+      !markerPattern.test(shortcutUrl),
+    shortcutUrl,
+  );
+  record(
+    "P2. Prefill is absent from history state",
+    !markerPattern.test(shortcutState),
+    shortcutState,
+  );
+  const shortcutAnswer = await privacyPage.locator("article").filter({ hasText: "Last confirmed location" }).innerText();
+  record(
+    "P3. Recall shortcut still answers",
+    shortcutAnswer.includes(OBJECT) && shortcutAnswer.includes(PLACE) && shortcutAnswer.includes(NOTE),
+    "answer rendered from IndexedDB, not from the URL",
+  );
+
+  // Reload after a prefilled shortcut: safe, empty form, still clean URL.
+  await privacyPage.reload();
+  await privacyPage.getByText("No question asked yet.").waitFor();
+  const reloadUrl = privacyPage.url();
+  const reloadState = JSON.stringify(await privacyPage.evaluate(() => history.state));
+  const reloadValue = await privacyPage.getByLabel("Where is it?").inputValue();
+  record(
+    "P4. Reload is clean and does not resurrect prefill",
+    reloadUrl === `${BASE}/recall` &&
+      !markerPattern.test(reloadUrl) &&
+      !markerPattern.test(reloadState) &&
+      reloadValue === "",
+    `${reloadUrl}; input="${reloadValue}"`,
+  );
+
+  // Object detail: no ID or name in the path, and reload keeps working via
+  // local navigation state.
+  await privacyPage.goto(`${BASE}/library`);
+  await privacyPage.getByRole("link", { name: new RegExp(OBJECT) }).first().click();
+  await privacyPage.getByRole("heading", { name: OBJECT }).waitFor();
+  const detailUrl = privacyPage.url();
+  record(
+    "P5. Object detail URL has no ID or name",
+    detailUrl === `${BASE}/library/object` &&
+      !markerPattern.test(detailUrl) &&
+      !UUID.test(detailUrl),
+    detailUrl,
+  );
+  await privacyPage.reload();
+  await privacyPage.getByRole("heading", { name: OBJECT }).waitFor();
+  const detailReloadUrl = privacyPage.url();
+  record(
+    "P6. Object detail reload stays clean and usable",
+    detailReloadUrl === `${BASE}/library/object` && !UUID.test(detailReloadUrl),
+    detailReloadUrl,
+  );
+
+  // Prefilled remember form: object name arrives in local state only.
+  await privacyPage.getByRole("link", { name: "Record a new placement" }).click();
+  await privacyPage.getByLabel("What is the object?").waitFor();
+  await privacyPage.waitForTimeout(100);
+  const rememberUrl = privacyPage.url();
+  const rememberState = JSON.stringify(await privacyPage.evaluate(() => history.state));
+  const rememberValue = await privacyPage.getByLabel("What is the object?").inputValue();
+  record(
+    "P7. Remember shortcut prefills without a URL or history leak",
+    rememberUrl === `${BASE}/remember` &&
+      !markerPattern.test(rememberUrl) &&
+      !markerPattern.test(rememberState) &&
+      rememberValue === OBJECT,
+    `${rememberUrl}; input="${rememberValue}"`,
+  );
+  await privacyPage.reload();
+  const rememberReloadValue = await privacyPage.getByLabel("What is the object?").inputValue();
+  record(
+    "P8. Reload clears the prefilled object name",
+    privacyPage.url() === `${BASE}/remember` && rememberReloadValue === "",
+    `input="${rememberReloadValue}"`,
+  );
+
+  // A legacy bookmarked query still reaches the host first (documented), then
+  // is removed before the app reads it and is never displayed.
+  const legacyQueryResponse = privacyPage.waitForResponse(
+    (response) => response.url().includes("/recall?") && response.url().includes(OBJECT),
+  );
+  await privacyPage.goto(`${BASE}/recall?q=${OBJECT}&note=${NOTE}`);
+  const legacyResponse = await legacyQueryResponse;
+  await privacyPage.getByText("No question asked yet.").waitFor();
+  const legacyUrl = privacyPage.url();
+  const legacyInput = await privacyPage.getByLabel("Where is it?").inputValue();
+  record(
+    "P9. Legacy query URL is sanitized before rendering",
+    legacyUrl === `${BASE}/recall` && legacyInput === "",
+    `${legacyUrl}; input="${legacyInput}"`,
+  );
+  record(
+    "P10. Documented limitation: legacy document GET still reached the host",
+    legacyResponse.status() === 200,
+    `HTTP ${legacyResponse.status()} before JavaScript could replace the address`,
+  );
+
+  // A legacy identifier path is replaced without displaying the ID.
+  const objectId = await privacyPage.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open("memento");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const request = db.transaction("memory", "readonly").objectStore("memory").get("all");
+          request.onsuccess = () => resolve(request.result?.objects?.[0]?.id ?? "");
+          request.onerror = () => reject(request.error);
+        };
+      }),
+  );
+  await privacyPage.goto(`${BASE}/library/objects/${objectId}?q=${OBJECT}`);
+  await privacyPage.waitForURL(`${BASE}/library`);
+  const legacyPathUrl = privacyPage.url();
+  record(
+    "P11. Legacy identifier path is replaced with the Library",
+    legacyPathUrl === `${BASE}/library` && !legacyPathUrl.includes(objectId),
+    legacyPathUrl,
+  );
+
+  const intentionalLegacy = privacyRequests.filter(
+    (request) =>
+      request.type === "document" &&
+      (request.url.includes("/recall?") || request.url.includes("/library/objects/")),
+  );
+  const normalRequests = privacyRequests.filter((request) => !intentionalLegacy.includes(request));
+  record(
+    "P12. Normal requests contain no markers, IDs or bodies",
+    normalRequests.every(
+      (request) =>
+        !markerPattern.test(request.url) &&
+        !UUID.test(request.url) &&
+        request.body === "" &&
+        !markerPattern.test(JSON.stringify(request.headers)) &&
+        !UUID.test(JSON.stringify(request.headers)),
+    ),
+    `${privacyRequests.length} requests; ${intentionalLegacy.length} intentional legacy document GETs`,
+  );
+  record(
+    "P13. No WebSockets or socket frames",
+    privacySockets.length === 0 && privacyFrames.length === 0,
+    `${privacySockets.length} sockets, ${privacyFrames.length} frames`,
+  );
+  record(
+    "P14. No referrer leaks memory content or IDs",
+    !markerPattern.test(await privacyPage.evaluate(() => document.referrer)) &&
+      !UUID.test(await privacyPage.evaluate(() => document.referrer)) &&
+      (await privacyPage.locator('meta[name="referrer"]').getAttribute("content")) === "no-referrer",
+    `referrer="${await privacyPage.evaluate(() => document.referrer)}"; meta referrer is no-referrer`,
+  );
+  record(
+    "P15. Only intentional legacy requests carried markers",
+    intentionalLegacy.length === 2 &&
+      intentionalLegacy.every((request) => markerPattern.test(request.url)),
+    `${intentionalLegacy.length} legacy document GETs, both documented`,
+  );
+
+  await privacyContext.close();
+
   await page.goto(`${BASE}/`);
   await page.screenshot({ path: `${SHOTS}/home-mobile.png`, fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });

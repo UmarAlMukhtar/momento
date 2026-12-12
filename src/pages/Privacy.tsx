@@ -130,6 +130,7 @@ export function Privacy() {
             "No continuous microphone access",
             "No raw image or audio storage",
             "No personal memory content in logs",
+            "No memory content or IDs in URLs",
             "No advertising identifiers",
             "No third-party tracking scripts",
           ].map((item) => (
@@ -146,6 +147,33 @@ export function Privacy() {
           tab, and use Memento. Saving a place or asking a question does not create any request. The
           page only loads its own application files.
         </p>
+      </section>
+
+      <section className="card mb-5 p-6">
+        <h2 className="font-display text-xl text-ink">Your address bar is not a memory store</h2>
+        <p className="muted mt-2">
+          Object names, aliases, notes, questions, and the IDs of places or objects are never written
+          into the page URL, its search string, its hash, a referrer, or a log. Shortcuts such as
+          “Recall it” and “Record a new location” pass their details through local navigation state
+          only. Prefilled forms are cleared after use, and detail pages read an opaque ID from that
+          local state rather than from the address.
+        </p>
+        <p className="muted mt-3">
+          Reloading a prefilled form gives you an empty form; reloading or directly opening a detail
+          page asks you to choose the item again from the Memory Library. Older links that used
+          <code className="mx-1 rounded bg-paper-sunken px-1.5 py-0.5 text-[0.85em]">?q=…</code>
+          or identifier paths are replaced at the app boundary without displaying their contents.
+        </p>
+        <div className="mt-4 rounded-xl border border-[#e4d3b4] bg-[#faf3e5] px-4 py-3.5">
+          <p className="text-sm leading-relaxed text-[#6d5525]">
+            <strong className="font-semibold">An old bookmark can still reach a host first.</strong>{" "}
+            A browser must request a bookmarked URL before any JavaScript can clean it. If that URL
+            contains an old query or ID, the host or proxy serving the app may see it in its access
+            log. This cannot be undone from inside the page. Remove old bookmarks, or use the
+            standalone build locally, where the only host is your own machine. New Memento URLs never
+            contain memory content or IDs.
+          </p>
+        </div>
       </section>
 
       <section className="card mb-5 p-6">

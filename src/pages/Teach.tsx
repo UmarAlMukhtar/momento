@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Dialog } from "../components/Dialog";
 import { EmptyState, InlineMessage } from "../components/EmptyState";
@@ -9,18 +9,19 @@ import { LocationSelect } from "../components/LocationSelect";
 import { descendantIds, flattenLocations } from "../engine/locations";
 import { inferLocationKind } from "../engine/parser";
 import { LOCATION_KINDS, locationKindLabel, type Location, type LocationKind } from "../engine/types";
+import { locationLink, useConsumedPrefill } from "../lib/navigation";
 import { useMemory } from "../state/MemoryProvider";
 
 export function Teach() {
   const { data, teachLocation, renameLocation, deleteLocation, notify } = useMemory();
-  const [searchParams] = useSearchParams();
+  const prefill = useConsumedPrefill("teach");
 
-  const [name, setName] = useState(searchParams.get("name") ?? "");
+  const [name, setName] = useState(prefill?.name ?? "");
   const [kind, setKind] = useState<LocationKind>(
-    inferLocationKind(searchParams.get("name") ?? ""),
+    inferLocationKind(prefill?.name ?? ""),
   );
   const [kindTouched, setKindTouched] = useState(false);
-  const [parentId, setParentId] = useState(searchParams.get("parent") ?? "");
+  const [parentId, setParentId] = useState(prefill?.parentId ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -209,7 +210,7 @@ export function Teach() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
-                        to={`/library/locations/${node.location.id}`}
+                        {...locationLink(node.location.id)}
                         className="font-medium text-ink hover:text-teal-deep hover:underline"
                       >
                         {node.location.name}

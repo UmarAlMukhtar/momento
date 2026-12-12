@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { BoxIcon, ClockIcon, CommandIcon, MapPinIcon, SearchIcon } from "../components/Icons";
 import { locationPath, objectPlacements } from "../engine/locations";
+import { objectLink } from "../lib/navigation";
 import { formatRelative } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
@@ -109,7 +110,7 @@ export function Home() {
             <ul className="mt-4 divide-y divide-paper-line">
               {recent.map(({ object, placement, count }) => (
                 <li key={object.id} className="py-3 first:pt-1 last:pb-0">
-                  <Link to={`/library/objects/${object.id}`} className="group flex items-start gap-3 rounded-lg">
+                  <Link {...objectLink(object.id)} className="group flex items-start gap-3 rounded-lg">
                     <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-paper-sunken text-ink-soft">
                       <BoxIcon className="h-4 w-4" />
                     </span>
