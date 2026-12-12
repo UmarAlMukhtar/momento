@@ -1,76 +1,137 @@
-# Memento redesign
+# Memento — Caro-inspired visual direction
 
-Memento is a local spatial-memory aid. The redesign keeps the product’s existing jobs and makes the two everyday actions — recording a placement and asking where something was last confirmed — unmistakable on the first screen. It borrows familiar web conventions rather than inventing a novel navigation model, and it keeps the memory language honest: an answer is a confirmed past placement, never a live location or object recognition.
+Memento is a local spatial-memory aid. This direction replaces the earlier porcelain/cobalt editorial site with a warm, photographic product page and a camera-like operational tool. The jobs do not change: teach a place, confirm where an object was left, and recall the last confirmed placement rather than a guess.
 
-## Design direction
+The page and the app share one identity but have different jobs. `/` is a desktop product page built around a physical phone. `/app` and `/app/*` are the working mobile-first tool at every width. A phone visit to `/` replaces the address with `/app` before paint.
 
-The system is porcelain, ink and cobalt: a cool, quiet surface for reading, a strong single action colour, and slate for secondary information. Typography is a local system sans so the production build never requests a remote font. Corners are softly squared, spacing follows a 4/8 px rhythm, and all primary controls meet at least a 44 px target.
+## References, viewed directly
+
+| Reference | What was used | What was not carried over |
+| --- | --- | --- |
+| [Caro handheld shot](https://cdn.dribbble.com/userupload/45015994/file/f22063180be4083376fc783b2fb69c64.png) | Warm near-black stage, one large phone with a thin dark bezel and side buttons, full-bleed natural scene, sparse off-white type, translucent controls, a small ember accent | No Caro asset, wildlife copy, logo or exact layout |
+| [Caro live camera](https://cdn.dribbble.com/userupload/45015991/file/af8fe98a7aaf6132bc40308784f9ae48.png) | Central full-bleed image, dark vignette, restrained circular/pill controls, small date/location microcopy, ember record marker | No fake detection, recording badge or live-camera claim |
+| [Caro archive](https://cdn.dribbble.com/userupload/45015993/file/3defb71ae42bc7d9efa401ae0a743861.png) | Date-organised history, dark cards and image thumbnails, motion-calendar rhythm | No wildlife archive, map or fabricated thumbnails |
+| [Nikon gallery](https://cdn.dribbble.com/userupload/33881298/file/original-fd397263e7b78910b8ff67a3404b4493.png) | Media-first gallery and rounded dark/light frames as a secondary reference | No camera-brand chrome or remote-control model |
+| [Gemini Live](https://support.google.com/gemini/answer/15274899) | Independent, explicit media controls; stop when leaving | No always-on assistant or cloud media path |
+
+The product uses no reference images at runtime. The two scenes are original nano-banana-3 generations bundled locally as WebP:
+
+- `public/images/wood-keys-hero.webp` — 1920 × 1280 horizontal walnut table with brass keys, olive notebook and dish.
+- `public/images/wood-keys-detail.webp` — 1080 × 1920 vertical close-up of the same everyday objects.
+
+## Before and after
+
+| Area | Previous direction (`e98f439`) | Current direction |
+| --- | --- | --- |
+| Palette | Porcelain `#F6F7FA`, ink `#182033`, cobalt `#294BC5` | Warm charcoal `#171310`, smoked brown/olive shadows, off-white `#F4EFE6`, sparing ember `#D47443` |
+| Desktop `/` | Full-width editorial site with horizontal header, split hero, wide workspace and no phone | Product page: large physical phone on a dark wood/photo stage, top-left brand, small useful nav, one **Open Memento** action |
+| App shell | Responsive site that became a desktop workspace | Camera-style app at all sizes: compact header, one primary capture action, safe-area four-tab bar, centred 46 rem canvas |
+| Empty state | Porcelain cards, feature explanation, large hero and secondary copy | Full-bleed example photo, one **Example photo** label, one instruction, two concrete actions |
+| History | Library-first list | Date-grouped recent placements with a thumbnail only when a real photo exists |
+| Media | Familiar shutter controls inside a light card system | Dark camera surround, separate camera/mic, visible Stop/Retake/Use, same framing in live and review |
+
+There is no cobalt or porcelain left in the product. Warm utility class names such as `teal` and `paper` are retained internally for compatibility, but their values are ember and charcoal.
+
+## Tokens
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `paper` | `#F6F7FA` | Page canvas |
-| `paper-raised` | `#FFFFFF` | Cards, header, controls |
-| `paper-sunken` | `#EDF0F5` | Quiet wells, icon tiles, hover |
-| `paper-line` | `#D7DEE9` | Borders and dividers |
-| `ink` | `#182033` | Primary text |
-| `ink-soft` | `#35425A` | Secondary text |
-| `ink-muted` | `#526078` | Body copy and help |
-| `ink-faint` | `#637089` | Metadata and placeholder |
-| `cobalt` / `teal` utility | `#294BC5` | Primary actions, active navigation, focus |
-| `cobalt-deep` / `teal-deep` | `#1C369F` | Hover and active state, active tab text |
-| `cobalt-soft` / `teal-soft` | `#E9EEFC` | Selected navigation, quiet callouts |
-| `clay` | `#A23D2B` | Destructive action and validation |
+| `paper` | `#171310` | Page and app canvas |
+| `paper-raised` | `#221C17` | Cards, dialogs, raised controls |
+| `paper-sunken` | `#100D0B` | Inputs, quiet wells |
+| `paper-line` | `#3A3128` | Borders and dividers |
+| `ink` | `#F4EFE6` | Primary text |
+| `ink-soft` | `#D8CFC1` | Secondary copy |
+| `ink-muted` | `#A99E8F` | Help, metadata |
+| `ink-faint` | `#81766A` | Placeholder and quiet counts |
+| `teal` (ember) | `#D47443` | Primary actions, focus companion, active accent |
+| `teal-deep` (bright ember) | `#F0A06D` | Active tab text, links, hover |
+| `teal-soft` | `#35251C` | Selected tab pill, ember callouts |
+| `olive` | `#8C9272` | Restrained secondary accent |
+| `clay` | `#E0785E` | Destructive actions and validation |
 
-Text colours were chosen for normal-size AA contrast on porcelain and white. The deeper cobalt is used for active text where the lighter cobalt would be marginal on a soft background. Focus is always a visible 3 px cobalt outline with 3 px offset, not a colour change alone.
+Primary button label is `#1B120D` on ember, not white. Measured contrast:
 
-## Responsive shell
-
-| Width | Shell |
+| Pair | Ratio |
 | --- | --- |
-| 320–899 px | Sticky 64 px header: clickable Memento mark and wordmark at top left; labelled **Search** shortcut to Recall at top right. A persistent four-tab bar sits at the bottom with Home, Remember, Recall and Library, plus `env(safe-area-inset-bottom)` padding. Main content has 16 px side padding and bottom clearance above the tabs. |
-| 390 × 844 reference | The headline, short explanation, full-width Remember and Recall actions, Teach shortcut and local-only note are visible before scrolling. With no saved data, the captioned example illustration follows; once real placements exist, a compact real-memory panel replaces it and the illustration is not rendered. |
-| 768 px tablet | Same mobile navigation and four-tab bar, with wider gutters and two-column utility cards. Workflow pages use their natural two-column layout only when space is sufficient. |
-| 900 px and up | Full-width desktop header with the clickable wordmark, a horizontal Home, Teach, Remember, Library, Command and Privacy navigation, and a clearly labelled Search action at the far right wired to `/recall`. No bottom bar. Home becomes an editorial split hero with the illustration on the right and a wide two-column workspace below. |
+| `#F4EFE6` on `#171310` | 16.13:1 |
+| `#D8CFC1` on `#171310` | 11.97:1 |
+| `#A99E8F` on `#171310` | 7.01:1 |
+| `#1B120D` on `#D47443` | 5.60:1 |
+| `#F0A06D` focus on `#171310` | 8.75:1 |
 
-Teach and Command remain one tap from the mobile Home page in a “More ways in” strip. On desktop they are direct header items and footer links. The mobile header deliberately does not hide the wordmark behind a menu icon.
+Typography uses local Avenir/Helvetica-class system sans only. Display headings are tightly tracked; body copy stays at comfortable line height. The layout uses a 4/8 px rhythm and 44 px minimum interactive targets.
 
-## Components and states
+## Desktop product page (`/`)
 
-| Component | Default | Hover / active | Disabled / unavailable | Notes |
-| --- | --- | --- | --- | --- |
-| Primary button | Cobalt fill, white label, 48 px minimum | Deeper cobalt | 50% opacity, no pointer | Used for Remember, Ask, Review, Use photo and confirmations |
-| Secondary button | White, porcelain border, ink label | Cobalt-soft surface and cobalt border | 50% opacity | Recall, Retake and safe alternatives |
-| Quiet button | No fill, slate label, 44 px minimum | Porcelain sunken surface | 50% opacity | History, cancel and tertiary links |
-| Input / select / textarea | White, 48 px minimum, visible border | Cobalt border plus 4 px soft focus ring | Error uses clay border and alert text | Labels remain visible; hints are associated in the existing implementation |
-| Card | White, 18 px radius, 1 px border, low shadow | Used for whole-row links only | — | No glassmorphism or decorative gradients |
-| Mobile tab | Icon plus text, 68 px row, 44 px target | Cobalt-soft icon pill and deep-cobalt label | — | Safe-area padding always applied |
-| Search action | Bordered 44 px control with icon and visible “Search”; mobile shortcut at top right, desktop action at far right | Cobalt-soft surface and deep-cobalt label, including `aria-current` on Recall | — | Always links to clean `/recall`, never carries a query; keyboard reachable after the nav items |
-| Photo thumbnail | Real saved photo only, 48 px square | Row hover | Generic box icon when no photo exists | Never a stock image or fabricated memory |
+At 900 px and wider the page is a two-column product composition:
 
-Motion is limited to short colour transitions. `prefers-reduced-motion: reduce` removes non-essential animation, smooth scrolling and transition duration. Dialogs retain their native focus management and visible backdrop.
+- top-left ring mark and Memento wordmark;
+- small **How it works** anchor and **Privacy** link;
+- headline “Put it down. Find it later.” with the second line in muted off-white;
+- short privacy/local-memory copy and one ember **Open Memento** action to `/app`;
+- a large phone mockup at 18–21.25 rem wide, aspect ratio 390/844 (2.16), thin dark bezel, side buttons, camera island and inset screen;
+- below-fold “A memory, not a monitor.” explanation only.
 
-## Workflow hierarchy
+The phone screen is a passive, non-interactive instance. It uses the same `EmptyMemoryScene` component as the real app, with `compact` sizing, inert spans instead of links, no IndexedDB read, no iframe and no sensors. The page labels it “Illustrative interface · no personal data”. This shared component is the single source of truth for the scene image, label, instruction, action order and bottom-tab order, so the marketing phone cannot drift from `/app`.
 
-Home puts **Remember something** and **Recall a location** first. The empty-state hero illustration has one visible caption, “Example placement · Keys on a study table”, plus a screen-reader-only disclaimer; it is never presented as a saved memory, live camera view or present-day verification. Returning users see their actual recent placements in that space instead, and the example illustration is not rendered while real memories exist.
+At 900 px the phone is 288 × 623 and sits beside the text. At 1440 px it is 338 × 732. The device remains inside the first viewport at both sizes, with no horizontal overflow.
 
-Remember orders the form as object name, place, optional camera photo, optional note and aliases, then Review placement. The camera is off by default. Its live view uses a near-black surround with a labelled shutter, visible **Stop camera**, and a separate review state with **Use this photo**, **Retake** and **Cancel**. No stream starts without the explicit **Add a photo** action. Camera and microphone remain separate controls.
+## Operational app (`/app`)
 
-Recall places the answer immediately after the search form. The answer shows the actual object, confirmed place, recording time, source/provenance, optional user-confirmed photo and an explicit “memory, not a live location” warning. Supporting help appears only after the answer.
+At every width `/app` uses the same camera-like shell: a sticky 64 px header with the ring/wordmark at top left and a labelled **Search** shortcut at top right, a centred 46 rem main column, and a fixed safe-area four-tab bar: Home, Teach, Recall, Library. Desktop does not switch to a different product shell; it simply gives the same tool more room.
 
-Library is a searchable set of rows. An object row shows a thumbnail only when the latest placement has an actual user-confirmed photo. Otherwise it uses a neutral object icon. Places use a separate place icon and the existing Objects/Places tabs.
+The first-run Home is one immersive example scene, not a dashboard. It contains:
 
-## Reference rationale
+1. a full-height, full-bleed locally bundled photo;
+2. one small **Example photo** label;
+3. one instruction, “Teach a place to save your first object.”;
+4. **Teach a place** and **Speak or type a command** as the two concrete actions;
+5. the persistent bottom tabs.
 
-Jakob Nielsen’s [“End of Web Design”](https://www.nngroup.com/articles/end-of-web-design/) states Jakob’s Law: users spend most of their time on other sites and expect familiar conventions. It also warns that small screens should spend little space on navigation except the most necessary, which makes standard placement and labelling more important. Memento therefore keeps the clickable logo at top left, uses plain labels, gives the four recurring jobs a persistent tab bar, and keeps the same service identity across mobile and desktop rather than inventing a different product shell for each.
+There is no repeated “illustrative scene” caption, explanatory paragraph, fake detection, dummy control or automatic camera/mic. The image fills `calc(100svh - 11.5rem)` with a 26 rem minimum so it behaves like a camera view rather than a card.
 
-Nielsen Norman Group’s [centered-logo study](https://www.nngroup.com/articles/centered-logos/) compared 14 fashion-retail sites, 8 with centered logos and 6 with left-aligned logos, with 50 participants. Users were about six times as likely to fail to reach the homepage in one click when the logo was centered; left-aligned logos were significantly better (p < .05, chi-square). The article also recommends a left logo plus a real Home link. Memento uses a top-left clickable wordmark at every width and a named Home tab on mobile.
+Returning Home replaces the example with real records grouped by day (Today, Yesterday, then a date). Rows show object, place and relative time; a thumbnail appears only when that placement has a real user-confirmed photo. A text-only placement gets no thumbnail.
 
-The [Caro smart-camera concept](https://dribbble.com/shots/26559151-Caro-Smart-Camera-Mobile-App) organises captured events through a visual calendar and structured event logging. Memento adopts the chronology and capture-to-review separation, not wildlife recognition or surveillance claims: placements are ordered by confirmed time and the Library exposes the actual saved record.
+## Shared states and components
 
-The [Nikon mobile concept](https://dribbble.com/shots/25664957-Nikon-Mobile-App-Video-Management-Solution) separates remote capture controls from the gallery used to view and organise footage. Memento similarly separates the opt-in camera review inside Remember from the Memory Library, and makes no remote-control or present-day viewing claim.
+| Component | Default | Hover / active | Unavailable |
+| --- | --- | --- | --- |
+| Primary button | Ember fill, dark label, 48 px minimum | Bright ember | 50% opacity, no pointer |
+| Secondary button | Translucent white, warm border, off-white label | Slightly stronger translucent surface | 50% opacity |
+| Quiet action | Muted off-white, 44 px minimum | Off-white text and subtle warm fill | 50% opacity |
+| Input / select / textarea | Sunken charcoal, visible warm border | Ember border plus soft ring | Clay border and alert text |
+| Card | Raised charcoal, 24 px radius, thin warm border, soft black shadow | Whole-row links only | — |
+| Mobile tab | 68 px row, icon plus label, 44 px target | Ember-soft pill and bright ember label | — |
+| Search | Labelled 44 px pill at top right | Translucent warm surface and bright ember | — |
+| Photo thumbnail | Real saved JPEG only, 48 px square | Row hover | Neutral icon, never a stock memory |
 
-Google’s [Gemini Live help](https://support.google.com/gemini/answer/15274899) documents independent microphone and camera controls; the camera turns off when the user leaves the app and does not automatically resume on return. Memento keeps camera and microphone as separate explicit actions and goes further: tracks stop on capture, cancel, navigation, errors, tab hide and unmount, and never restart automatically.
+Focus is a visible 3 px `#F0A06D` outline with 3 px offset. `prefers-reduced-motion: reduce` reduces animation, transitions and smooth scrolling. Native dialogs keep focus trapping and Escape handling.
 
-## Scope and privacy
+## Workflows
 
-The redesign changes presentation and hierarchy only. It retains the IndexedDB `memory` record with key `all`, transient navigation state, clean URLs and legacy-path sanitisation, offline text, opt-in camera context, loopback-only speech, deterministic command review and the same deletion behavior. There are no accounts, cloud services, background capture, AI vision or runtime remote assets. The bundled hero photo is a local illustration and carries no claim about a user’s saved data.
+**Teach** keeps the hierarchical place form and its visible parent context. **Remember** orders object and place first, then optional camera photo, note and aliases, then Review placement. The camera stays off until **Add a photo**; the live preview and captured review use the same framing, with Stop, Shutter, Use, Retake and Cancel. Tracks stop on capture, cancel, error, navigation, tab hide, page hide and unmount.
+
+**Recall** puts the answer before help. The answer shows the confirmed place, time, provenance, uncertainty notice and any real photo labelled **User-confirmed photo** with “not object recognition” and “not a live or present-day view”.
+
+**Library** is searchable and remains the full history. Object and place detail pages keep the existing correction and deletion paths. **Privacy** states the local-only boundary, export and clear-all behavior honestly.
+
+**Command** remains deterministic. Its secondary action is labelled **Speak or type a command**, not a generic “Command box”; voice still requires an explicit tap, is capped at 15 seconds and produces editable text that never runs itself.
+
+## Responsive behavior
+
+| Width | Behavior |
+| --- | --- |
+| 320 × 700 | `/` replaces to `/app`; header brand at 16 px, Search at right, four 44 px tabs, example instruction and primary action above the tab bar, no overflow |
+| 390 × 844 | Same app shell; primary action visible before the tab bar; scene fills the viewport |
+| 768 × 1024 | `/` still replaces to `/app`; wider 24 px gutters; same tabs and max-width canvas |
+| 900 × 800 | Desktop product page; 288 px phone; no bottom bar; **Open Memento** enters `/app` |
+| 1440 × 900 | Desktop product page; 338 px phone; headline and CTA at left; phone fully inside first viewport |
+
+The mobile redirect is decided before paint by a route-level media-query wrapper, not by a landing component side effect. It uses `history.replace`, so a phone never sees the desktop page flash and cannot create a redirect loop. Direct `/app` and a reload of the replaced `/app` URL both render the same first-run screen.
+
+## URL and data boundary
+
+The IndexedDB schema is unchanged: one `memory` record with key `all`. Navigation keeps typed payloads in transient router state, not URLs. Clean routes are `/app/recall`, `/app/remember`, `/app/library/object` and `/app/library/location`. Legacy `/recall?q=…`, `/remember?objectName=…` and `/library/objects/:id` URLs are replaced at boot and on navigation without reading or echoing their contents. A legacy document request still reaches the host before JavaScript runs; the Privacy Centre documents that limitation.
+
+There are no accounts, cloud services, external fonts, runtime remote images, analytics, background capture, AI vision or always-listening modes. The only optional network calls are same-origin loopback voice status/transcription requests on `127.0.0.1`.

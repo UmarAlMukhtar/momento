@@ -33,7 +33,6 @@ export function Library() {
   return (
     <div>
       <PageHeader
-        eyebrow="Your memories"
         title="Memory Library"
         description="Everything Memento knows, stored only in this browser. Search, open an object’s history, correct a mistake or delete a memory."
       />
@@ -93,7 +92,7 @@ export function Library() {
               title={searching ? "No objects match that search" : "No objects remembered yet"}
               action={
                 !searching ? (
-                  <Link to="/remember" className="btn-primary">
+                  <Link to="/app/remember" className="btn-primary">
                     Remember an object
                   </Link>
                 ) : (
@@ -165,7 +164,7 @@ export function Library() {
               title={searching ? "No places match that search" : "No places taught yet"}
               action={
                 !searching ? (
-                  <Link to="/teach" className="btn-primary">
+                  <Link to="/app/teach" className="btn-primary">
                     Teach a place
                   </Link>
                 ) : (
@@ -208,13 +207,13 @@ export function Library() {
       )}
 
       <div className="mt-8 flex flex-wrap gap-3">
-        <Link to="/remember" className="btn-secondary">
+        <Link to="/app/remember" className="btn-secondary">
           Remember something new
         </Link>
-        <Link to="/teach" className="btn-quiet">
+        <Link to="/app/teach" className="btn-quiet">
           Add a place
         </Link>
-        <Link to="/privacy" className="btn-quiet ml-auto">
+        <Link to="/app/privacy" className="btn-quiet ml-auto">
           Privacy Centre →
         </Link>
       </div>

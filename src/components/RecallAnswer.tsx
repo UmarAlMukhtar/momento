@@ -54,7 +54,7 @@ export function RecallAnswer({
             <Link {...rememberLink({ objectName: phrase })} className="btn-primary">
               Remember it now
             </Link>
-            <Link to="/teach" className="btn-secondary">
+            <Link to="/app/teach" className="btn-secondary">
               Teach a place first
             </Link>
           </div>
@@ -130,7 +130,7 @@ export function RecallAnswer({
       </div>
       <div className="p-5 sm:p-6">
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal text-white">
+          <span className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal text-[#1b120d]">
             <MapPinIcon className="h-5 w-5" />
           </span>
           <div className="min-w-0">
@@ -164,8 +164,8 @@ export function RecallAnswer({
           ) : null}
         </dl>
 
-        <div className="mt-6 rounded-xl border border-[#e4d3b4] bg-[#faf3e5] px-4 py-3.5">
-          <p className="text-sm leading-relaxed text-[#6d5525]">
+        <div className="mt-6 rounded-xl border border-[#5C4A2E] bg-[#2E271C] px-4 py-3.5">
+          <p className="text-sm leading-relaxed text-[#D8BE8A]">
             <strong className="font-semibold">This is a memory, not a live location.</strong> It is
             the last place you confirmed — the object may have moved since. Check there first.
           </p>

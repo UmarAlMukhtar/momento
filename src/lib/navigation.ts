@@ -26,27 +26,27 @@ export type NavigationState = {
 type LinkTarget = { to: string; state: NavigationState };
 
 export const recallLink = (query: string): LinkTarget => ({
-  to: "/recall",
+  to: "/app/recall",
   state: { recall: { query } },
 });
 
 export const rememberLink = (prefill: RememberPrefill = {}): LinkTarget => ({
-  to: "/remember",
+  to: "/app/remember",
   state: { remember: prefill },
 });
 
 export const teachLink = (prefill: TeachPrefill = {}): LinkTarget => ({
-  to: "/teach",
+  to: "/app/teach",
   state: { teach: prefill },
 });
 
 export const objectLink = (objectId: string): LinkTarget => ({
-  to: "/library/object",
+  to: "/app/library/object",
   state: { object: { objectId } },
 });
 
 export const locationLink = (locationId: string): LinkTarget => ({
-  to: "/library/location",
+  to: "/app/library/location",
   state: { location: { locationId } },
 });
 

@@ -41,7 +41,7 @@ export function ObjectDetail() {
       <EmptyState
         title="Open an object from the Memory Library"
         action={
-          <Link to="/library" className="btn-primary">
+          <Link to="/app/library" className="btn-primary">
             Back to the Memory Library
           </Link>
         }
@@ -57,7 +57,7 @@ export function ObjectDetail() {
       <EmptyState
         title="This object no longer exists"
         action={
-          <Link to="/library" className="btn-primary">
+          <Link to="/app/library" className="btn-primary">
             Back to the Memory Library
           </Link>
         }
@@ -127,7 +127,7 @@ export function ObjectDetail() {
     try {
       await forgetObject(object.id);
       notify(`${object.name} forgotten`);
-      navigate("/library");
+      navigate("/app/library");
     } finally {
       setBusy(false);
       setForgetting(false);
@@ -139,9 +139,8 @@ export function ObjectDetail() {
   return (
     <div className="max-w-3xl">
       <PageHeader
-        backTo="/library"
+        backTo="/app/library"
         backLabel="Memory Library"
-        eyebrow="Object"
         title={object.name}
         description={
           object.aliases.length > 0 ? `Also known as ${object.aliases.join(", ")}.` : "No aliases saved."
@@ -279,7 +278,7 @@ export function ObjectDetail() {
         )}
       </section>
 
-      <section className="mt-10 rounded-xl2 border border-[#e3c9bf] bg-paper-raised p-5">
+      <section className="mt-10 rounded-xl2 border border-clay/30 bg-paper-raised p-5">
         <h2 className="font-semibold text-ink">Forget this object</h2>
         <p className="muted mt-1">
           Removes {object.name} and all {placements.length} of its placement
@@ -293,7 +292,7 @@ export function ObjectDetail() {
       </section>
 
       <p className="mt-6 text-sm">
-        <Link to="/library" className="font-medium text-teal-deep hover:underline">
+        <Link to="/app/library" className="font-medium text-teal-deep hover:underline">
           ← Back to all memories
         </Link>
       </p>

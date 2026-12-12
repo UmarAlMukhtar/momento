@@ -101,9 +101,8 @@ export function Teach() {
     <div className="grid gap-8 lg:grid-cols-[minmax(0,25rem)_minmax(0,1fr)] lg:gap-12">
       <div>
         <PageHeader
-          backTo="/"
+          backTo="/app"
           backLabel="Home"
-          eyebrow="Step one"
           title="Teach a place"
           description="Start with a room. Then add the furniture and containers inside it. Nesting places makes recall more precise."
         />
@@ -250,10 +249,10 @@ export function Teach() {
         )}
 
         <div className="mt-5 flex flex-wrap gap-3">
-          <Link to="/remember" className="btn-secondary">
+          <Link to="/app/remember" className="btn-secondary">
             Next: remember an object
           </Link>
-          <Link to="/command" className="btn-quiet">
+          <Link to="/app/command" className="btn-quiet">
             Use the command box instead
           </Link>
         </div>

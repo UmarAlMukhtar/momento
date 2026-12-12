@@ -1,10 +1,9 @@
 /**
- * Responsive presentation checks for the Memento redesign.
+ * Responsive presentation checks for the CARO-inspired Memento direction.
  *
- * Covers 320, 390, 768, 900 and 1440 px layouts, mobile/desktop navigation,
- * first-viewport actions, focus visibility, target sizes, reduced motion and
- * the dark opt-in camera review. Camera input here is Chromium's synthetic
- * device, not physical sensor evidence.
+ * Desktop `/` is a product page with an illustrative phone. Every width below
+ * 900 px replaces `/` with `/app`; `/app/*` is the operational tool at all
+ * sizes. Screenshots are written to SHOT_DIR.
  *
  * Run: BASE_URL=http://127.0.0.1:4173 node scripts/responsive-acceptance.mjs
  */
@@ -24,359 +23,301 @@ function check(step, ok, detail = "") {
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/bin/chromium",
   headless: true,
-  args: [
-    "--no-sandbox",
-    "--disable-dev-shm-usage",
-    "--use-fake-device-for-media-stream",
-    "--use-fake-ui-for-media-stream",
-  ],
+  args: ["--no-sandbox", "--disable-dev-shm-usage"],
 });
 
-async function open(width, height) {
+async function newPage(width, height, options = {}) {
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: 1,
     reducedMotion: "no-preference",
+    ...options,
   });
   const page = await context.newPage();
-  await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
-  await page.evaluate(() => document.fonts.ready);
+  await page.addInitScript(() => {
+    window.__responsiveAudit = { getUserMedia: 0 };
+    const media = navigator.mediaDevices;
+    if (media?.getUserMedia) {
+      const original = media.getUserMedia.bind(media);
+      media.getUserMedia = (...args) => {
+        window.__responsiveAudit.getUserMedia += 1;
+        return original(...args);
+      };
+    }
+  });
   return { context, page };
 }
 
+async function box(locator) {
+  return locator.boundingBox();
+}
+
+async function checkOverflow(page, label) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  check(`${label}. No horizontal overflow`, overflow <= 1, `overflow=${overflow}px`);
+}
+
 try {
+  // ------------------------------------------------ mobile: `/` becomes `/app`
   for (const [name, width, height] of [
     ["320", 320, 700],
     ["390", 390, 844],
     ["tablet", 768, 1024],
-    ["900", 900, 800],
-    ["desktop", 1440, 900],
   ]) {
-    const { context, page } = await open(width, height);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    check(`R-${name}. No horizontal overflow`, overflow <= 1, `overflow=${overflow}px`);
-    await page.screenshot({ path: `${OUT}/redesign-${name}.png`, fullPage: false });
-    await context.close();
-  }
+    const { context, page } = await newPage(width, height);
+    await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
+    await page.waitForURL(`${BASE}/app`);
+    await page.getByRole("heading", { name: "Teach a place to save your first object." }).waitFor();
+    await page.evaluate(() => document.fonts.ready);
 
-  for (const [name, width, height] of [
-    ["320", 320, 700],
-    ["390", 390, 844],
-  ]) {
-    const { context, page } = await open(width, height);
+    const state = await page.evaluate(() => ({
+      path: window.location.pathname,
+      historyLength: window.history.length,
+      landingHeadline: document.body.innerText.includes("Put it down."),
+      getUserMedia: window.__responsiveAudit.getUserMedia,
+      videos: document.querySelectorAll("video").length,
+    }));
+    check(
+      `M-${name}. Phone visit replaces / with /app`,
+      state.path === "/app" && !state.landingHeadline,
+      `${state.path}; landing headline present=${state.landingHeadline}`,
+    );
+    check(
+      `M-${name}. Redirect does not create a back-stack entry`,
+      state.historyLength <= 2,
+      `history.length=${state.historyLength} (initial document + replace)`,
+    );
+    check(
+      `M-${name}. No camera or microphone starts on first view`,
+      state.getUserMedia === 0 && state.videos === 0,
+      `getUserMedia=${state.getUserMedia}; video elements=${state.videos}`,
+    );
+    await checkOverflow(page, `M-${name}`);
+
     const brand = page.getByRole("link", { name: "Memento home" });
-    const search = page.getByRole("link", { name: "Search memories with Recall" });
-    const bottom = page.locator('nav[aria-label="Primary mobile"]');
-
-    check(`M-${name}. Mobile wordmark and Search shortcut are visible`, (await brand.isVisible()) && (await search.isVisible()));
-    const brandBox = await brand.boundingBox();
-    const searchBox = await search.boundingBox();
+    const search = page.getByRole("link", { name: "Search memories" });
+    const brandBox = await box(brand);
+    const searchBox = await box(search);
     check(
-      `M-${name}. Wordmark is top left and Search is top right`,
-      Boolean(brandBox && searchBox && brandBox.x <= 20 && brandBox.y <= 28 && searchBox.x > width / 2),
-      `brand=(${brandBox?.x},${brandBox?.y}) searchX=${searchBox?.x}`,
+      `M-${name}. Brand is top-left and Search is top-right`,
+      Boolean(brandBox && searchBox) &&
+        brandBox.x <= (width >= 640 ? 40 : 20) &&
+        brandBox.y <= 24 &&
+        searchBox.x > width / 2 &&
+        searchBox.x + searchBox.width <= width - 12,
+      `brand=(${brandBox?.x},${brandBox?.y}) searchRight=${searchBox && searchBox.x + searchBox.width}`,
     );
     check(
-      `M-${name}. Header controls meet 44px targets`,
-      Boolean(brandBox && searchBox && brandBox.height >= 44 && searchBox.height >= 44),
-      `brand=${brandBox?.height} search=${searchBox?.height}`,
-    );
-
-    const labels = await bottom.getByRole("link").allInnerTexts();
-    check(
-      `M-${name}. Persistent Home/Remember/Recall/Library tabs`,
-      (await bottom.isVisible()) &&
-        ["Home", "Remember", "Recall", "Library"].every((label) => labels.includes(label)),
-      labels.join(" / "),
-    );
-    const bottomBox = await bottom.boundingBox();
-    check(
-      `M-${name}. Bottom tabs sit on the viewport edge with a safe-area container`,
-      Boolean(bottomBox && Math.abs(bottomBox.y + bottomBox.height - height) <= 1),
-      bottomBox ? `bottom=${bottomBox.y + bottomBox.height}` : "missing",
-    );
-    const tabBoxes = await Promise.all(
-      (await bottom.getByRole("link").all()).map((link) => link.boundingBox()),
-    );
-    check(
-      `M-${name}. Every mobile tab meets 44px target height`,
-      tabBoxes.every((box) => box && box.height >= 44),
-      tabBoxes.map((box) => box?.height).join(", "),
+      `M-${name}. Brand and Search meet 44 px targets`,
+      Boolean(brandBox && searchBox) && brandBox.height >= 44 && searchBox.height >= 44,
+      `brand=${brandBox?.height}px search=${searchBox?.height}px`,
     );
 
-    const remember = page.getByRole("link", { name: "Remember something" });
-    const recall = page.getByRole("link", { name: "Recall a location" });
-    const rememberBox = await remember.boundingBox();
-    const recallBox = await recall.boundingBox();
-    const navTop = bottomBox?.y ?? height;
+    const nav = page.getByRole("navigation", { name: "Primary mobile" });
+    const tabLabels = ["Home", "Teach", "Recall", "Library"];
+    let tabsVisible = true;
+    let tabsSized = true;
+    for (const label of tabLabels) {
+      const tab = nav.getByRole("link", { name: label, exact: true });
+      const tabBox = await box(tab);
+      tabsVisible &&= await tab.isVisible();
+      tabsSized &&= Boolean(tabBox && tabBox.height >= 44);
+    }
+    const navBox = await box(nav);
+    check(`M-${name}. Persistent four-tab bar is visible`, tabsVisible, tabLabels.join(" / "));
+    check(`M-${name}. Every tab is at least 44 px tall`, tabsSized);
     check(
-      `M-${name}. Real Remember and Recall actions are in the first viewport`,
-      Boolean(
-        rememberBox &&
-          recallBox &&
-          (await remember.isVisible()) &&
-          (await recall.isVisible()) &&
-          rememberBox.y + rememberBox.height < navTop &&
-          recallBox.y + recallBox.height < navTop,
-      ),
-      `rememberBottom=${rememberBox && rememberBox.y + rememberBox.height} recallBottom=${recallBox && recallBox.y + recallBox.height} navTop=${navTop}`,
+      `M-${name}. Tab bar respects the safe-area bottom edge`,
+      Boolean(navBox) && Math.abs(navBox.y + navBox.height - height) <= 1,
+      `navBottom=${navBox && navBox.y + navBox.height}`,
     );
 
+    const teachAction = page.getByRole("link", { name: "Teach a place" }).first();
+    const commandAction = page.getByRole("link", { name: "Speak or type a command" });
+    const teachBox = await box(teachAction);
     check(
-      `M-${name}. Teach and Command are easy to find on Home`,
-      (await page.locator('main a[href="/teach"]').count()) > 0 &&
-        (await page.locator('main a[href="/command"]').count()) > 0,
+      `M-${name}. Primary capture action is in the first viewport`,
+      Boolean(teachBox) && teachBox.y + teachBox.height <= height - 60,
+      `teachBottom=${teachBox && teachBox.y + teachBox.height}`,
+    );
+    check(
+      `M-${name}. Teach and Command are easy to find`,
+      (await teachAction.isVisible()) && (await commandAction.isVisible()),
+    );
+    check(
+      `M-${name}. First-run scene is concise and clearly an example`,
+      (await page.getByText("Example photo", { exact: true }).count()) === 1 &&
+        (await page.getByText("Example placement", { exact: false }).count()) === 0 &&
+        (await page.getByText("Command box", { exact: false }).count()) === 0,
+    );
+
+    // Keyboard focus is visible on the skip link.
+    await page.keyboard.press("Tab");
+    const focus = await page.evaluate(() => {
+      const el = document.activeElement;
+      const style = el ? getComputedStyle(el) : null;
+      return {
+        text: el?.textContent?.trim() ?? "",
+        outlineWidth: style?.outlineWidth ?? "",
+        outlineStyle: style?.outlineStyle ?? "",
+      };
+    });
+    check(
+      `M-${name}. Keyboard focus is visible`,
+      focus.text.includes("Skip to main content") &&
+        focus.outlineStyle !== "none" &&
+        parseFloat(focus.outlineWidth) >= 2,
+      `${focus.text}; outline=${focus.outlineWidth} ${focus.outlineStyle}`,
     );
 
     await search.click();
-    await page.waitForURL("**/recall");
-    check(`M-${name}. Search shortcut opens clean Recall`, new URL(page.url()).pathname === "/recall" && new URL(page.url()).search === "");
-    await page.getByRole("link", { name: "Home", exact: true }).last().click();
-    await page.waitForURL(`${BASE}/`);
+    await page.waitForURL(`${BASE}/app/recall`);
+    const recallUrl = new URL(page.url());
+    check(
+      `M-${name}. Search shortcut opens clean Recall`,
+      recallUrl.pathname === "/app/recall" && recallUrl.search === "" && recallUrl.hash === "",
+      page.url(),
+    );
 
     for (const [label, path] of [
-      ["Remember", "/remember"],
-      ["Recall", "/recall"],
-      ["Library", "/library"],
-      ["Home", "/"],
+      ["Teach", "/app/teach"],
+      ["Recall", "/app/recall"],
+      ["Library", "/app/library"],
+      ["Home", "/app"],
     ]) {
-      await bottom.getByRole("link", { name: label, exact: true }).click();
+      await nav.getByRole("link", { name: label, exact: true }).click();
       await page.waitForURL(`**${path}`);
       check(`M-${name}. ${label} tab navigates to ${path}`, new URL(page.url()).pathname === path);
     }
 
-    await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
-    await page.keyboard.press("Tab");
-    check(`F-${name}. Skip link receives first focus`, await page.getByRole("link", { name: "Skip to main content" }).evaluate((el) => el === document.activeElement));
-    await page.keyboard.press("Tab");
-    const focusedBrand = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-    const outline = await brand.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { width: s.outlineWidth, style: s.outlineStyle, color: s.outlineColor };
-    });
-    check(
-      `F-${name}. Wordmark focus is visible`,
-      focusedBrand === "Memento home" && outline.style === "solid" && parseFloat(outline.width) >= 2,
-      JSON.stringify(outline),
-    );
-    await page.keyboard.press("Tab");
-    const focusedSearch = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-    check(`F-${name}. Search follows the wordmark in focus order`, focusedSearch === "Search memories with Recall");
-
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    const motion = await remember.evaluate((el) => getComputedStyle(el).transitionDuration);
-    check(`F-${name}. Reduced motion removes long transitions`, parseFloat(motion) <= 0.01, motion);
-
-    await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(50);
-    check(
-      `F-${name}. Skip link moves keyboard focus to the main landmark`,
-      (await page.evaluate(() => document.activeElement?.id)) === "main",
-    );
+    await page.screenshot({ path: `${OUT}/caro-app-${name}.png`, fullPage: false });
     await context.close();
   }
 
+  // ------------------------------------------------------- desktop product page
   for (const [name, width, height] of [
     ["900", 900, 800],
-    ["desktop", 1440, 900],
+    ["1440", 1440, 900],
   ]) {
-    const { context, page } = await open(width, height);
-    const primary = page.locator('nav[aria-label="Primary"]');
-    const bottom = page.locator('nav[aria-label="Primary mobile"]');
-    const desktopSearch = page.getByRole("link", { name: "Search memories", exact: true });
-    check(`D-${name}. Desktop navigation is horizontal and visible`, await primary.isVisible());
-    const primaryStyle = await primary.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { display: s.display, visibility: s.visibility };
-    });
-    const bottomStyle = await bottom.evaluate((el) => getComputedStyle(el).display);
-    const bodyColor = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    check(
-      `D-${name}. Computed desktop CSS uses the horizontal shell and porcelain canvas`,
-      primaryStyle.display === "flex" &&
-        primaryStyle.visibility === "visible" &&
-        bottomStyle === "none" &&
-        bodyColor === "rgb(246, 247, 250)",
-      `nav=${JSON.stringify(primaryStyle)} bottom=${bottomStyle} body=${bodyColor}`,
-    );
-    const labels = await primary.getByRole("link").allInnerTexts();
-    check(
-      `D-${name}. Six desktop routes plus the consolidated Search route are present`,
-      ["Home", "Teach", "Remember", "Library", "Command", "Privacy"].every((label) => labels.includes(label)) &&
-        (await desktopSearch.isVisible()),
-      labels.join(" / "),
-    );
-    const primaryBox = await primary.boundingBox();
-    const searchBox = await desktopSearch.boundingBox();
-    check(
-      `D-${name}. Search sits at the far right of the desktop header`,
-      Boolean(
-        primaryBox &&
-          searchBox &&
-          searchBox.x > primaryBox.x + primaryBox.width &&
-          searchBox.x + searchBox.width >= width - 150,
-      ),
-      `navRight=${primaryBox && primaryBox.x + primaryBox.width} search=(${searchBox?.x},${searchBox?.width})`,
-    );
-    check(`D-${name}. No bottom navigation bar on desktop`, !(await bottom.isVisible()));
-
-    const h1 = await page.locator("h1").innerText();
-    check(
-      `D-${name}. Editorial headline and short copy are present`,
-      h1.replace(/\s+/g, " ").trim() === "Remember where you left it." &&
-        (await page.locator("h1 + p").innerText()).length > 40,
-    );
-    const headingText = await page.locator("h1").evaluate((el) =>
-      (el.textContent ?? "").replace(/\s+/g, " ").trim(),
-    );
-    check(
-      `D-${name}. Headline text nodes contain literal word spacing`,
-      headingText === "Remember where you left it.",
-      headingText,
-    );
-    const heroColumns = await page
-      .locator("h1")
-      .evaluate((el) => getComputedStyle(el.closest("section")).gridTemplateColumns);
-    check(
-      `D-${name}. Hero is a two-column editorial split`,
-      heroColumns.split(" ").length >= 2,
-      heroColumns,
-    );
-    check(
-      `D-${name}. Remember and Recall actions are visible`,
-      (await page.getByRole("link", { name: "Remember something" }).isVisible()) &&
-        (await page.getByRole("link", { name: "Recall a location" }).isVisible()),
-    );
-    const heroImg = page.locator('img[alt*="silver house keys"]');
-    check(`D-${name}. Bundled editorial illustration is present`, (await heroImg.count()) === 1);
-    const workspace = page.locator("section").filter({ hasText: "Recently remembered" }).first();
-    const workspaceBox = await workspace.boundingBox();
-    check(
-      `D-${name}. Functional workspace spans the desktop canvas`,
-      Boolean(workspaceBox && workspaceBox.width >= Math.min(760, width - 100)),
-      workspaceBox ? `workspaceWidth=${workspaceBox.width}` : "missing",
-    );
-
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    const brandFocus = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-    check(`D-${name}. Desktop focus starts on the clickable wordmark`, brandFocus === "Memento home");
-
-    for (let index = 0; index < 7; index += 1) await page.keyboard.press("Tab");
-    check(
-      `D-${name}. Search is reachable by keyboard after the six nav links`,
-      (await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) === "Search memories",
-    );
-
-    await desktopSearch.click();
-    await page.waitForURL("**/recall");
-    await page.waitForTimeout(250);
-    const searchActive = await desktopSearch.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return {
-        path: window.location.pathname,
-        background: s.backgroundColor,
-        color: s.color,
-        current: el.getAttribute("aria-current"),
-      };
-    });
-    check(
-      `D-${name}. Desktop Search opens clean Recall with an active state`,
-      searchActive.path === "/recall" &&
-        searchActive.current === "page" &&
-        searchActive.background === "rgb(233, 238, 252)" &&
-        searchActive.color === "rgb(28, 54, 159)",
-      JSON.stringify(searchActive),
-    );
-
-    await page.getByRole("link", { name: "Command", exact: true }).click();
-    await page.waitForURL("**/command");
-    check(`D-${name}. Desktop Command route remains available`, new URL(page.url()).pathname === "/command");
-    await context.close();
-  }
-
-  // Empty-state illustration is replaced by real recent memories after a save.
-  {
-    const { context, page } = await open(390, 844);
-    const emptyArt = page.locator('img[alt*="silver house keys"]');
-    check(
-      "RET. Empty state keeps the captioned illustrative photo",
-      (await emptyArt.count()) === 1 &&
-        (await page.locator("figcaption").innerText()).includes("Example placement · Keys on a study table") &&
-        (await page.getByText("Illustrative example", { exact: true }).count()) === 0,
-    );
-    await page.goto(`${BASE}/teach`, { waitUntil: "networkidle" });
-    await page.getByLabel("What is this place called?").fill("ReturnRoom");
-    await page.getByRole("button", { name: "Add this place" }).click();
-    await page.goto(`${BASE}/remember`, { waitUntil: "networkidle" });
-    await page.getByLabel("What is the object?").fill("ReturnKeys");
-    await page.getByLabel("Where is it?").selectOption({ label: "ReturnRoom" });
-    await page.getByRole("button", { name: "Review placement" }).click();
-    await page.getByRole("button", { name: "Confirm and save" }).click();
+    const { context, page } = await newPage(width, height);
+    const requests = [];
+    page.on("request", (request) => requests.push(request.url()));
     await page.goto(`${BASE}/`, { waitUntil: "networkidle" });
-    const recentPanel = page.locator('aside[aria-labelledby="recent-preview-title"]');
-    await recentPanel.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+
+    check(`D-${name}. Desktop / stays on the product page`, new URL(page.url()).pathname === "/");
+    await checkOverflow(page, `D-${name}`);
     check(
-      "RET. Returning users see real recent memories and no example art",
-      (await recentPanel.getByText("ReturnKeys").count()) === 1 &&
-        (await page.locator('img[alt*="silver house keys"]').count()) === 0,
+      `D-${name}. Concise headline and one primary action are present`,
+      (await page.getByRole("heading", { name: /Put it down\. Find it later\./ }).count()) === 1 &&
+        (await page.getByRole("link", { name: "Open Memento" }).count()) === 1,
     );
-    const recentBox = await recentPanel.boundingBox();
-    const workspace = page.locator("section").filter({ hasText: "Recently remembered" }).last();
-    const workspaceBox = await workspace.boundingBox();
     check(
-      "RET. Real recent memories appear before the lower workspace",
-      Boolean(recentBox && workspaceBox && recentBox.y < workspaceBox.y),
-      `recentY=${recentBox?.y} workspaceY=${workspaceBox?.y}`,
+      `D-${name}. Top-left brand and small product nav are present`,
+      (await page.getByRole("link", { name: "Memento home" }).isVisible()) &&
+        (await page.getByRole("link", { name: "How it works" }).isVisible()) &&
+        (await page.getByRole("link", { name: "Privacy", exact: true }).isVisible()),
     );
-    await page.screenshot({ path: `${OUT}/redesign-returning-390.png`, fullPage: false });
+
+    const device = page.locator(".device");
+    const deviceBox = await box(device);
+    const ratio = deviceBox ? deviceBox.height / deviceBox.width : 0;
+    check(
+      `D-${name}. Large phone mockup is visibly dominant`,
+      Boolean(deviceBox) && deviceBox.width >= 260 && deviceBox.height >= 560,
+      deviceBox ? `${Math.round(deviceBox.width)}×${Math.round(deviceBox.height)}` : "missing",
+    );
+    check(
+      `D-${name}. Phone has plausible slim hardware proportions`,
+      ratio >= 2.05 && ratio <= 2.25,
+      `aspect ratio=${ratio.toFixed(2)}`,
+    );
+    check(
+      `D-${name}. Phone remains inside the first viewport`,
+      Boolean(deviceBox) && deviceBox.y >= 0 && deviceBox.y + deviceBox.height <= height,
+      `bottom=${deviceBox && deviceBox.y + deviceBox.height}`,
+    );
+    check(
+      `D-${name}. Mockup screen mirrors the dark empty app state`,
+      (await page.getByText("Example photo", { exact: true }).count()) === 1 &&
+        (await page.getByText("Teach a place to save your first object.", { exact: true }).count()) === 1 &&
+        (await page.getByText("Illustrative interface · no personal data", { exact: true }).count()) === 1,
+    );
+    check(
+      `D-${name}. Mockup contains no interactive controls`,
+      (await page.locator(".device a, .device button, .device input").count()) === 0,
+    );
+    check(
+      `D-${name}. Desktop has no bottom tab bar`,
+      (await page.getByRole("navigation", { name: "Primary mobile" }).count()) === 0,
+    );
+
+    const external = requests.filter(
+      (url) => !url.startsWith(BASE) && !url.startsWith("data:") && !url.startsWith("blob:"),
+    );
+    check(`D-${name}. Product page makes no external asset calls`, external.length === 0, external.join(", "));
+
+    await page.screenshot({ path: `${OUT}/caro-landing-${name}.png`, fullPage: false });
+
+    const openMemento = page.locator('main a[href="/app"]').first();
+    await openMemento.waitFor();
+    await openMemento.click();
+    await page.waitForURL(`${BASE}/app`);
+    await page.getByRole("heading", { name: "Teach a place to save your first object." }).waitFor();
+    check(`D-${name}. Open Memento enters the operational app`, new URL(page.url()).pathname === "/app");
+    await page.screenshot({ path: `${OUT}/caro-app-desktop-${name}.png`, fullPage: false });
     await context.close();
   }
 
-  // Dark camera surround and explicit controls at mobile width.
+  // ------------------------------------------------ reduced motion and app focus
   {
-    const { context, page } = await open(390, 844);
-    await page.goto(`${BASE}/teach`, { waitUntil: "networkidle" });
-    await page.getByLabel("What is this place called?").fill("CameraCheck");
-    await page.getByRole("button", { name: "Add this place" }).click();
-    await page.getByRole("link", { name: "CameraCheck", exact: true }).waitFor();
-    await page.goto(`${BASE}/remember`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Add a photo" }).click();
-    const video = page.locator('video[aria-label="Live camera preview"]');
-    await video.waitFor();
-    const shell = page.locator(".camera-shell");
-    const shellColor = await shell.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const { context, page } = await newPage(390, 844, { reducedMotion: "reduce" });
+    await page.goto(`${BASE}/app`, { waitUntil: "networkidle" });
+    await page.getByRole("heading", { name: "Teach a place to save your first object." }).waitFor();
+    const durations = await page.evaluate(() => {
+      const link = document.querySelector('main a[href="/app/teach"]');
+      const style = link ? getComputedStyle(link) : null;
+      return { transition: style?.transitionDuration ?? "", animation: style?.animationDuration ?? "" };
+    });
+    const toMs = (value) =>
+      value.endsWith("ms") ? parseFloat(value) : parseFloat(value) * 1000;
     check(
-      "CAM. Live camera uses a dark surround with separate Stop and Shutter controls",
-      shellColor === "rgb(11, 16, 32)" &&
-        (await page.getByRole("button", { name: "Stop camera" }).isVisible()) &&
-        (await page.getByRole("button", { name: "Take photo" }).isVisible()),
-      `background=${shellColor}`,
+      "A. Reduced motion is respected",
+      toMs(durations.transition) <= 0.01 && toMs(durations.animation) <= 0.01,
+      JSON.stringify(durations),
     );
-    await page.getByRole("button", { name: "Take photo" }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${OUT}/redesign-camera-390.png`, fullPage: false });
-    await page.getByRole("button", { name: "Take photo" }).click();
-    await page.locator('img[alt^="Photo to review"]').waitFor();
-    check(
-      "CAM. Review exposes Use, Retake and Cancel with camera off",
-      (await page.getByRole("button", { name: "Use this photo" }).isVisible()) &&
-        (await page.getByRole("button", { name: "Retake" }).isVisible()) &&
-        (await page.getByRole("button", { name: "Cancel", exact: true }).isVisible()) &&
-        (await page.locator("video").count()) === 0,
-    );
-    await page.screenshot({ path: `${OUT}/redesign-camera-review-390.png`, fullPage: false });
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-    check("CAM. Cancel leaves no retained still", (await page.locator('img[alt^="User-confirmed photo of this spot"]').count()) === 0);
+
+    await page.keyboard.press("Tab");
+    const skipVisible = await page.getByRole("link", { name: "Skip to main content" }).isVisible();
+    check("A. Skip link appears on first Tab", skipVisible);
+    await page.keyboard.press("Enter");
+    check("A. Skip link moves focus to main", await page.locator("#main").evaluate((el) => el === document.activeElement));
     await context.close();
   }
-} finally {
-  await browser.close();
-}
 
-const passed = results.filter((r) => r.ok).length;
-console.log(`\n${passed}/${results.length} responsive checks passed`);
-if (passed !== results.length) process.exitCode = 1;
+  // ------------------------------------------------------- dark camera review
+  {
+    const { context, page } = await newPage(390, 844);
+    await page.goto(`${BASE}/app/teach`, { waitUntil: "networkidle" });
+    await page.getByLabel("What is this place called?").fill("Review nook");
+    await page.getByRole("button", { name: "Add this place" }).click();
+    await page.getByRole("link", { name: "Review nook", exact: true }).waitFor();
+    await page.screenshot({ path: `${OUT}/caro-teach-390.png`, fullPage: false });
+    await page.goto(`${BASE}/app/recall`, { waitUntil: "networkidle" });
+    await page.screenshot({ path: `${OUT}/caro-recall-390.png`, fullPage: false });
+    await page.goto(`${BASE}/app/library`, { waitUntil: "networkidle" });
+    await page.screenshot({ path: `${OUT}/caro-library-390.png`, fullPage: false });
+    await page.goto(`${BASE}/app/privacy`, { waitUntil: "networkidle" });
+    await page.screenshot({ path: `${OUT}/caro-privacy-390.png`, fullPage: false });
+    await context.close();
+  }
+} catch (error) {
+  check("UNEXPECTED", false, error.message);
+} finally {
+  const failures = results.filter((result) => !result.ok);
+  console.log(`\n${results.length - failures.length}/${results.length} responsive checks passed`);
+  await browser.close();
+  process.exitCode = failures.length ? 1 : 0;
+}

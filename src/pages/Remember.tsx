@@ -91,9 +91,8 @@ export function Remember() {
     return (
       <div>
         <PageHeader
-          backTo="/"
+          backTo="/app"
           backLabel="Home"
-          eyebrow="Step two"
           title="Remember an object"
           description="Save where something is, with a note and a confirmation step."
         />
@@ -102,10 +101,10 @@ export function Remember() {
           title="Teach a place first"
           action={
             <>
-              <Link to="/teach" className="btn-primary">
+              <Link to="/app/teach" className="btn-primary">
                 Teach a place
               </Link>
-              <Link to="/command" className="btn-secondary">
+              <Link to="/app/command" className="btn-secondary">
                 Use the command box
               </Link>
             </>
@@ -122,9 +121,8 @@ export function Remember() {
     <div className="grid gap-8 lg:grid-cols-[minmax(0,34rem)_minmax(0,1fr)] lg:gap-12">
       <div>
         <PageHeader
-          backTo="/"
+          backTo="/app"
           backLabel="Home"
-          eyebrow="Step two"
           title="Remember an object"
           description="Tell Memento where something is right now. You’ll review the placement before it is saved."
         />
@@ -132,7 +130,7 @@ export function Remember() {
         {saved ? (
           <div className="mb-5 rounded-xl2 border border-teal-line bg-teal-soft p-5" role="status">
             <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal text-white">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal text-[#1b120d]">
                 <CheckIcon className="h-5 w-5" />
               </span>
               <div>
@@ -193,7 +191,7 @@ export function Remember() {
             label="Where is it?"
             htmlFor="remember-location"
             hint={
-              <Link to="/teach" className="font-medium text-teal-deep underline underline-offset-2">
+              <Link to="/app/teach" className="font-medium text-teal-deep underline underline-offset-2">
                 Teach another place
               </Link>
             }

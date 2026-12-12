@@ -1,53 +1,54 @@
-PASS — Standalone home route serves the built app :: HTTP 200
+PASS — Phone / replaces with the operational /app :: http://127.0.0.1:8080/app (HTTP 200)
+PASS — Desktop / serves the product page with a passive phone :: HTTP 200
 PASS — Synthetic remember persisted locally :: 1 object, 1 placement, 2 places
-PASS — Recall shortcut answers from local data :: LAST CONFIRMED LOCATION |  | ZirconHarbor |  | MarlinNook → QuartzDesk |  | Recorded just now · Dec 12, 2026, 10:16 AM |  | YOUR NOTE |  | brass-heron-42 |  | H
-PASS — Recall shortcut URL contains no query, marker or ID :: http://127.0.0.1:8080/recall
-PASS — Recall prefill absent from history state :: {"usr":null,"key":"tdepiqa3","idx":1}
-PASS — Reload after shortcut is clean and does not resurrect prefill :: http://127.0.0.1:8080/recall; input=""
-PASS — Object detail URL contains no ID or marker :: http://127.0.0.1:8080/library/object
-PASS — Object detail reload stays clean and usable :: http://127.0.0.1:8080/library/object
+PASS — Recall shortcut answers from local data :: LAST CONFIRMED LOCATION |  | ZirconHarbor |  | MarlinNook → QuartzDesk |  | Recorded just now · Dec 12, 2026, 10:49 AM |  | YOUR NOTE |  | brass-heron-42 |  | H
+PASS — Recall shortcut URL contains no query, marker or ID :: http://127.0.0.1:8080/app/recall
+PASS — Recall prefill absent from history state :: {"usr":null,"key":"1c1gheg0","idx":1}
+PASS — Reload after shortcut is clean and does not resurrect prefill :: http://127.0.0.1:8080/app/recall; input=""
+PASS — Object detail URL contains no ID or marker :: http://127.0.0.1:8080/app/library/object
+PASS — Object detail reload stays clean and usable :: http://127.0.0.1:8080/app/library/object
 PASS — Synthetic delete removed object and placement :: 0 objects, 0 placements, 2 places remain
-PASS — Direct production route /recall resolves :: HTTP 200
-PASS — Legacy query is replaced before the app reads it :: http://127.0.0.1:8080/recall
+PASS — Direct production route /app/recall resolves :: HTTP 200
+PASS — Legacy query is replaced before the app reads it :: http://127.0.0.1:8080/app/recall
 PASS — Legacy query still reached the host before JavaScript (documented) :: HTTP 200 for the bookmarked URL
-PASS — Legacy identifier path is replaced with the Library :: http://127.0.0.1:8080/library
+PASS — Legacy identifier path is replaced with the Library :: http://127.0.0.1:8080/app/library
 PASS — Camera remains off before the deliberate tap :: 0 getUserMedia requests
 PASS — Opt-in opens the synthetic preview :: 1 getUserMedia request
 PASS — Taking the still stops the camera :: 1 track stop(s), no video element
 PASS — Photo is not stored before confirmation :: review still exists only in page memory
 PASS — Confirmed placement stores a bounded local photo :: 640×360, 4105 bytes
-PASS — Recall labels the photo honestly :: User-confirmed photo · captured Dec 12, 2026, 10:16 AM. This is the still you chose at that time — not object recognition, and not a live or present-day view.
+PASS — Recall labels the photo honestly :: User-confirmed photo · captured Dec 12, 2026, 10:49 AM. This is the still you chose at that time — not object recognition, and not a live or present-day view.
 PASS — Photo persists in history across reload :: same still after full reload
 PASS — Deleting the placement deletes the photo bytes :: no photo bytes remain
 PASS — Camera flow made no upload or external request :: 17 same-origin GETs, 0 bodies
 PASS — No local runner leaves the voice control unavailable :: local-runner instructions shown; no voice button
 PASS — Typed commands work without the voice runner :: command completed; 0 audio getUserMedia calls
 PASS — All requests are same-origin :: http://127.0.0.1:8080
-PASS — No third-party scripts :: http://127.0.0.1:8080/assets/index-xx7nv1M9.js
-PASS — No external stylesheets :: http://127.0.0.1:8080/assets/index-CcVqv2eg.css
-PASS — No @font-face / external font loads :: 0 font faces; h1="Avenir Next", Avenir, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif
+PASS — No third-party scripts :: http://127.0.0.1:8080/assets/index-CfDbTu5-.js
+PASS — No external stylesheets :: http://127.0.0.1:8080/assets/index-C8vxHG6E.css
+PASS — No @font-face / external font loads :: 0 font faces; h1="Avenir Next", Avenir, "Helvetica Neue", "Segoe UI", Roboto, Arial, sans-serif
 PASS — No service worker registered
 PASS — No cookies or web storage telemetry
 PASS — No analytics globals
 PASS — Only the app's IndexedDB database exists :: [{"name":"memento","version":1}]
-PASS — No non-GET/HEAD requests during the flow :: 62 total requests
+PASS — No non-GET/HEAD requests during the flow :: 69 total requests
 PASS — No request carried a body :: 0 bodies
-PASS — Normal requests contain no markers or private IDs :: 60 normal requests; 2 intentional legacy document GETs
+PASS — Normal requests contain no markers or private IDs :: 67 normal requests; 2 intentional legacy document GETs
 PASS — Normal request headers contain no markers or private IDs
 PASS — Only the two documented legacy GETs carried markers :: http://127.0.0.1:8080/recall?q=ZirconHarbor&note=brass-heron-42 | http://127.0.0.1:8080/library/objects/0b7c9e10-6a11-4d2e-9f30-1a2b3c4d5e6f?q=ZirconHarbor
 PASS — No WebSocket connections :: 0 Playwright, 0 CDP
 PASS — No WebSocket frames
 PASS — No socket frame contains memory content :: 0 frames
-PASS — Served JS matches the built artifact byte-for-byte :: 0b4ba0b20b0465f1e40db20cc9a426d9073c3336543d89479885c39d28843dab
-PASS — Served CSS matches the built artifact byte-for-byte :: 6a3746b1c9316f8f19a722d07e20b41a506cfe4692ec900afab072f82c60f70d
+PASS — Served JS matches the built artifact byte-for-byte :: 6e03eb62fad4478c246415c8756b0c97cfb5c7a2f0ac3105aa4a58b49be5472a
+PASS — Served CSS matches the built artifact byte-for-byte :: 61d8b4d6d67dbe8bde1bc3fd657446cbb4e941eb5c12098c23799082dddd268e
 PASS — No page errors
 PASS — No CSP violations or console errors :: 0 console messages
 PASS — Editor preview differs: dev client / HMR present there only :: 1 preview WebSocket connection(s), Vite client=true
 
-45/45 checks passed
+46/46 checks passed
 {
-  "requestCount": 62,
-  "responseCount": 62,
+  "requestCount": 69,
+  "responseCount": 69,
   "origins": [
     "http://127.0.0.1:8080"
   ],
@@ -57,13 +58,13 @@ PASS — Editor preview differs: dev client / HMR present there only :: 1 previe
   "requestBodyCount": 0,
   "websocketCount": 0,
   "wsFrameCount": 0,
-  "normalRequestCount": 60,
+  "normalRequestCount": 67,
   "intentionalLegacyGetCount": 2,
   "legacyQueryStatus": 200,
   "legacyPathStatus": 200,
   "consoleMessages": 0,
   "pageErrors": 0,
   "audioGetUserMediaRequests": 0,
-  "checksPassed": 45,
-  "checksTotal": 45
+  "checksPassed": 46,
+  "checksTotal": 46
 }

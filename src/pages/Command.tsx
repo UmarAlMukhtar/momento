@@ -405,9 +405,8 @@ export function Command() {
   return (
     <div>
       <PageHeader
-        backTo="/"
+        backTo="/app"
         backLabel="Home"
-        eyebrow="Command box"
         title="Say it in a sentence"
         description="The parser is deterministic and offline. Voice is optional and local: it only turns your speech into editable text. Every action can also be completed with the forms, and saving or deleting always asks for confirmation."
       />
@@ -559,13 +558,13 @@ export function Command() {
           <div className="card p-6">
             <p className="eyebrow">Prefer forms?</p>
             <div className="mt-3 flex flex-col gap-2">
-              <Link to="/teach" className="btn-secondary w-full justify-start">
+              <Link to="/app/teach" className="btn-secondary w-full justify-start">
                 Teach with a form
               </Link>
-              <Link to="/remember" className="btn-secondary w-full justify-start">
+              <Link to="/app/remember" className="btn-secondary w-full justify-start">
                 Remember with a form
               </Link>
-              <Link to="/recall" className="btn-secondary w-full justify-start">
+              <Link to="/app/recall" className="btn-secondary w-full justify-start">
                 Ask on the Recall page
               </Link>
             </div>
@@ -661,7 +660,7 @@ function CommandEntry({
               <Link {...objectLink(entry.objectId)} className="btn-secondary min-h-11 text-sm">
                 View history
               </Link>
-              <Link to="/recall" className="btn-quiet min-h-11 text-sm">
+              <Link to="/app/recall" className="btn-quiet min-h-11 text-sm">
                 Ask where it is →
               </Link>
             </div>
@@ -688,7 +687,7 @@ function CommandEntry({
                   Teach “{entry.phrase}”
                 </Link>
               ) : (
-                <Link to="/teach" className="btn-primary min-h-11 text-sm">
+                <Link to="/app/teach" className="btn-primary min-h-11 text-sm">
                   Teach a place
                 </Link>
               )}

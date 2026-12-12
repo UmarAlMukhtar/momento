@@ -49,9 +49,8 @@ export function Recall() {
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader
-        backTo="/"
+        backTo="/app"
         backLabel="Home"
-        eyebrow="Step three"
         title="Recall a location"
         description="Ask in your own words. The answer is the last place you confirmed — with its time, source and uncertainty made clear."
       />
@@ -138,7 +137,7 @@ export function Recall() {
               Save a new placement. Recall returns the newest one, and earlier placements stay in
               the object’s history.
             </p>
-            <Link to="/remember" className="btn-secondary mt-4 w-full">
+            <Link to="/app/remember" className="btn-secondary mt-4 w-full">
               Remember a new location
             </Link>
           </div>
@@ -148,7 +147,7 @@ export function Recall() {
             <p className="mt-1 text-sm leading-relaxed text-ink-muted">
               “Where are my keys?” works in the command box too, alongside teaching and forgetting.
             </p>
-            <Link to="/command" className="btn-quiet mt-3 w-full justify-start">
+            <Link to="/app/command" className="btn-quiet mt-3 w-full justify-start">
               Open the command box →
             </Link>
           </div>

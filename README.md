@@ -1,12 +1,14 @@
 # Memento
 
-**Remember your world. Without recording your life.**
+**Put it down. Find it later.**
 
 Memento is a privacy-first spatial memory assistant built for TechX CogniCraft 2026. It helps people — especially neurodivergent people with cognitive or executive-function difficulties — keep track of where everyday objects were last placed. Teach it a room, tell it where your keys are, and ask later. Everything stays in your browser.
 
-The redesigned interface uses a persistent, familiar mobile shell with a top-left wordmark, a labelled Search shortcut and four safe-area tabs. At 900 px and wider it becomes a full-width editorial site with a horizontal header, a far-right Search action, split hero and functional workspace. The bundled photograph of silver keys on a cobalt notebook and pale oak is captioned “Example placement · Keys on a study table”; it appears only in the empty state and is not a saved memory or live view. Returning users see their real recent placements in that space instead.
+The Caro-inspired interface uses warm charcoal, smoked brown/olive shadows, off-white type and a sparing ember accent. Desktop `/` is a product page built around a large physical phone mockup on a dark wood/photo stage, with one **Open Memento** action. The phone screen and the real `/app` first-run screen share the same passive scene component: a locally bundled example photo, one **Example photo** label, “Teach a place to save your first object.”, and the same action order. It is explicitly illustrative and reads no personal data.
 
-![Memento desktop home](screenshots/redesign-desktop.png)
+At widths below 900 px, `/` replaces directly with `/app` before paint. `/app` and `/app/*` are the operational mobile-first tool at every size: compact header, labelled Search shortcut, one primary capture action and safe-area Home/Teach/Recall/Library tabs. Returning users see real placements grouped by day, with a thumbnail only when a real user-confirmed photo exists.
+
+![Memento desktop product page](screenshots/caro-landing-1440.png)
 
 ## What it does
 
@@ -39,7 +41,7 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:3000>. The app starts empty; begin on **Teach**. On a Vite preview or hosted page, voice reports that the local runner is unavailable and typed commands remain usable.
+Open <http://localhost:3000>. On desktop, `/` is the product page; **Open Memento** enters `/app`. On a phone, `/` replaces with `/app`. The app starts empty; begin on **Teach**. On a Vite preview or hosted page, voice reports that the local runner is unavailable and typed commands remain usable.
 
 Other commands:
 
@@ -68,7 +70,7 @@ Open <http://127.0.0.1:8080>. Point `--model-dir` at an existing faster-whisper-
 
 ## Browser acceptance test
 
-`scripts/acceptance.mjs` drives the production build through all twelve acceptance steps, the command interface and the optional camera flow, using Playwright and the system Chromium. `scripts/voice-acceptance.mjs` adds the opt-in recording lifecycle, editable transcript, spoken placement with photo context, denied microphone and missing-runner fallbacks, using a mocked same-origin transcription endpoint. `scripts/responsive-acceptance.mjs` checks 320, 390, 768, 900 and 1440 px layouts, navigation, target sizes, focus visibility, reduced motion and the dark camera review. All use Chromium's fake media devices: they are synthetic sensor evidence, not proof from a physical camera or microphone.
+`scripts/acceptance.mjs` drives the production build through the twelve acceptance steps, the command interface, URL privacy and the optional camera flow, using Playwright and the system Chromium. `scripts/voice-acceptance.mjs` adds the opt-in recording lifecycle, editable transcript, spoken placement with photo context, denied microphone and missing-runner fallbacks, using a mocked same-origin transcription endpoint. `scripts/responsive-acceptance.mjs` checks the mobile `/` → `/app` replace, 320/390/768/900/1440 layouts, shared mockup/app scene, targets, focus, reduced motion and route captures. All media runs use Chromium's fake devices: they are synthetic sensor evidence, not proof from a physical camera or microphone.
 
 ```bash
 npm run build
@@ -76,7 +78,7 @@ npx vite preview --host 127.0.0.1 --port 4173 &
 CHROME_PATH=/usr/bin/chromium BASE_URL=http://127.0.0.1:4173 npm run test:e2e
 ```
 
-`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The redesign runs passed 52 of 52 main acceptance checks, 15 of 15 voice checks and 77 of 77 responsive checks against fresh browser profiles, 70 Vitest checks in 8 files, 10 Python decoder/endpoint checks, and 45 of 45 production audit checks; see [DEVELOPMENT.md](DEVELOPMENT.md) for the results and the real-versus-synthetic evidence distinction.
+`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The Caro-direction runs passed 54 of 54 main acceptance checks, 15 of 15 voice checks and 81 of 81 responsive checks against fresh browser profiles, 70 Vitest checks in 8 files, 10 Python decoder/endpoint checks and the production audit; see [DEVELOPMENT.md](DEVELOPMENT.md) for the exact final totals and the real-versus-synthetic evidence distinction.
 
 ## Project structure
 
@@ -84,8 +86,8 @@ CHROME_PATH=/usr/bin/chromium BASE_URL=http://127.0.0.1:4173 npm run test:e2e
 src/engine/     Deterministic domain layer (types, parser, matching, engine, search)
 src/storage/    Repository interface, in-memory test double, IndexedDB implementation
 src/state/      React context that loads data and exposes engine actions
-src/components/ Reusable accessible UI (dialogs, fields, location picker, photo context, recall answer)
-src/pages/      Home, Teach, Remember, Recall, Library, object/location detail, Command, Privacy
+src/components/ Reusable accessible UI (shared EmptyMemoryScene, dialogs, fields, location picker, photo context, recall answer)
+src/pages/      Landing product page plus Home, Teach, Remember, Recall, Library, object/location detail, Command, Privacy
 scripts/        Browser acceptance tests (main, voice and responsive)
 tests/          Python decoder and loopback endpoint tests
 local_voice_server.py  Static app + bounded local transcription endpoint
@@ -96,6 +98,6 @@ serve.mjs       Dependency-free static fallback server (camera only, no voice)
 
 - [architecture.md](architecture.md) — system design, data model, recall algorithm, design direction, Phase 2 integration points.
 - [requirements.md](requirements.md) — Phase 1 product requirements and constraints.
-- [DESIGN.md](DESIGN.md) — porcelain/cobalt tokens, responsive shell, components, states and cited design rationales.
+- [DESIGN.md](DESIGN.md) — actual Caro/Nikon references, warm tokens, shared mockup/app scene, before/after, responsive behavior and privacy.
 - [DEVELOPMENT.md](DEVELOPMENT.md) — implemented functionality, test results, limitations and Phase 2 notes.
 - [PHASE2.md](PHASE2.md) — integration architecture for local Qwen3-VL vision and further speech work (design).

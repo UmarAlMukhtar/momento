@@ -226,7 +226,7 @@ export function PhotoContextField({
         <div className="camera-shell mt-3">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-white/80">
             <span className="flex items-center gap-2 font-semibold text-white">
-              <span className="h-2 w-2 rounded-full bg-[#ff7a6b]" aria-hidden="true" />
+              <span className="h-2 w-2 rounded-full bg-[#e0785e]" aria-hidden="true" />
               Camera on
             </span>
             <span>Stops if you leave this tab</span>
@@ -237,9 +237,9 @@ export function PhotoContextField({
             muted
             playsInline
             aria-label="Live camera preview"
-            className="aspect-[4/3] w-full bg-[#050812] object-cover sm:aspect-video"
+            className="aspect-[4/3] w-full bg-[#0b0907] object-cover sm:aspect-video"
           />
-          <div className="flex flex-wrap items-center justify-between gap-4 bg-[#0b1020] px-4 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 bg-[#16120f] px-4 py-4">
             <button
               type="button"
               className="inline-flex min-h-11 items-center justify-center rounded-xl border border-white/25 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20"
@@ -272,9 +272,9 @@ export function PhotoContextField({
           <img
             src={captured.dataUrl}
             alt={`Photo to review, captured ${formatAbsolute(captured.capturedAt)}`}
-            className="max-h-64 w-full bg-[#050812] object-cover"
+            className="max-h-64 w-full bg-[#0b0907] object-cover"
           />
-          <div className="bg-[#0b1020] px-4 py-4">
+          <div className="bg-[#16120f] px-4 py-4">
             <p className="text-xs leading-relaxed text-white/70">
               Attached only if you tap Use this photo and then confirm the placement. The camera is
               already off.
@@ -303,7 +303,7 @@ export function PhotoContextField({
       ) : null}
 
       {mode === "error" && error ? (
-        <div className="mt-3 rounded-lg border border-[#e3c9bf] bg-clay-soft/40 px-4 py-3" role="alert">
+        <div className="mt-3 rounded-lg border border-clay/35 bg-clay-soft/50 px-4 py-3" role="alert">
           <p className="text-sm leading-relaxed text-ink-soft">{error}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className="btn-secondary min-h-11 text-sm" onClick={() => void startCamera()}>

@@ -30,7 +30,7 @@ export function LocationDetail() {
       <EmptyState
         title="Open a place from the Memory Library"
         action={
-          <Link to="/library" className="btn-primary">
+          <Link to="/app/library" className="btn-primary">
             Back to the Memory Library
           </Link>
         }
@@ -46,7 +46,7 @@ export function LocationDetail() {
       <EmptyState
         title="This place no longer exists"
         action={
-          <Link to="/library" className="btn-primary">
+          <Link to="/app/library" className="btn-primary">
             Back to the Memory Library
           </Link>
         }
@@ -94,7 +94,7 @@ export function LocationDetail() {
     try {
       const result = await deleteLocation(location!.id);
       notify(`${location!.name} deleted · ${result.placements} placement${result.placements === 1 ? "" : "s"} removed`);
-      navigate("/library");
+      navigate("/app/library");
     } finally {
       setBusy(false);
       setDeleting(false);
@@ -104,9 +104,8 @@ export function LocationDetail() {
   return (
     <div className="max-w-3xl">
       <PageHeader
-        backTo="/library"
+        backTo="/app/library"
         backLabel="Memory Library"
-        eyebrow={locationKindLabel(location.kind)}
         title={location.name}
         description={`${path} · ${objectsHere.length} object${objectsHere.length === 1 ? "" : "s"} last recorded here`}
       />
@@ -189,7 +188,7 @@ export function LocationDetail() {
         )}
       </section>
 
-      <section className="mt-10 rounded-xl2 border border-[#e3c9bf] bg-paper-raised p-5">
+      <section className="mt-10 rounded-xl2 border border-clay/30 bg-paper-raised p-5">
         <h2 className="font-semibold text-ink">Delete this place</h2>
         <p className="muted mt-1">
           Removes {location.name}
@@ -203,7 +202,7 @@ export function LocationDetail() {
       </section>
 
       <p className="mt-6 text-sm">
-        <Link to="/library" className="font-medium text-teal-deep hover:underline">
+        <Link to="/app/library" className="font-medium text-teal-deep hover:underline">
           ← Back to all memories
         </Link>
       </p>

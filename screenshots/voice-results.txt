@@ -1,0 +1,27 @@
+PASS — V1. Voice stays off until the explicit start :: 0 microphone requests before the tap
+PASS — V2. Transcript is editable and not auto-run :: input="This is my reading nook."; no command entry created
+PASS — V3. Stopping the recording stops the microphone :: 1 track stop(s)
+PASS — V4. Audio goes only to the bounded same-origin endpoint :: 8086 bytes; audio/webm;codecs=opus; header=1
+PASS — V5. Cancel discards audio without a request :: 1 transcription requests; cancellation made none
+PASS — V6. Spoken text reaches the normal deterministic command box :: transcript is editable input, not an autonomous command
+PASS — V7. Spoken placement uses the existing review/confirm path :: review card shown; nothing saved before confirmation
+PASS — V8. One confirmation saves one placement with optional photo :: 640×360, 4105 bytes
+PASS — V9. Recall shows spoken context, provenance and the saved photo :: location, command provenance and photo shown together
+PASS — V10. Recording is time-limited and auto-transcribes :: 15-second limit stopped the microphone and produced editable text
+PASS — V11. Voice flow made no third-party request :: 21 same-origin requests; 3 audio bodies
+PASS — V12. Denied microphone explains the fallback and records nothing :: permission error shown; no stream started
+PASS — V13. Typed commands remain usable after microphone denial :: deterministic command completed
+PASS — V14. Missing local runner leaves typed commands usable :: local-runner instructions shown; voice button absent
+PASS — V15. Hosted/static fallback still completes a typed command :: deterministic command completed without a runner
+
+15/15 voice checks passed
+NETWORK: [
+  "http://127.0.0.1:4173/app/teach",
+  "http://127.0.0.1:4173/assets/index-zQcARPsl.js",
+  "http://127.0.0.1:4173/assets/index-C8vxHG6E.css",
+  "http://127.0.0.1:4173/favicon.svg",
+  "http://127.0.0.1:4173/app/command",
+  "http://127.0.0.1:4173/api/voice/status",
+  "http://127.0.0.1:4173/api/voice/transcribe",
+  "http://127.0.0.1:4173/app/recall"
+]

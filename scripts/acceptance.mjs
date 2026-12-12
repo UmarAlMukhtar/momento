@@ -43,7 +43,7 @@ const dialog = page.locator("dialog[open]");
 
 try {
   // ---------------------------------------------------------------- 1. Bedroom
-  await page.goto(`${BASE}/teach`);
+  await page.goto(`${BASE}/app/teach`);
   await page.getByLabel("What is this place called?").fill("Bedroom");
   await page.getByLabel("What kind of place is it?").selectOption("room");
   await page.getByRole("button", { name: "Add this place" }).click();
@@ -66,7 +66,7 @@ try {
   );
 
   // ------------------------------------------------------------- 3. Keys on Study Table
-  await page.goto(`${BASE}/remember`);
+  await page.goto(`${BASE}/app/remember`);
   await page.getByLabel("What is the object?").fill("Keys");
   await page.getByLabel("Other names for it").fill("house keys");
   await page.getByLabel("Where is it?").selectOption({ label: "Bedroom → Study Table" });
@@ -84,7 +84,7 @@ try {
   record("3. Record Keys on Study Table", true, "confirmed and saved");
 
   // ------------------------------------------------------------------ 4–5. Recall
-  await page.goto(`${BASE}/recall`);
+  await page.goto(`${BASE}/app/recall`);
   await page.getByLabel("Where is it?").fill("Where are my keys?");
   await page.getByRole("button", { name: "Ask" }).click();
   const answer = page.locator("article").filter({ hasText: "Last confirmed location" });
@@ -105,7 +105,7 @@ try {
   await page.screenshot({ path: `${SHOTS}/recall-bedroom.png`, fullPage: true });
 
   // ------------------------------------------------- 6. New place, move Keys there
-  await page.goto(`${BASE}/teach`);
+  await page.goto(`${BASE}/app/teach`);
   if (await page.getByRole("button", { name: "Make top level" }).isVisible().catch(() => false)) {
     await page.getByRole("button", { name: "Make top level" }).click();
   }
@@ -125,7 +125,7 @@ try {
     "Counter nested under Kitchen",
   );
 
-  await page.goto(`${BASE}/remember`);
+  await page.goto(`${BASE}/app/remember`);
   await page.getByLabel("What is the object?").fill("Keys");
   await page.getByLabel("Where is it?").selectOption({ label: "Kitchen → Counter" });
   await page.getByRole("button", { name: "Review placement" }).click();
@@ -135,7 +135,7 @@ try {
   record("6. Move Keys to Kitchen → Counter", true);
 
   // ------------------------------------------------------ 7. Latest placement wins
-  await page.goto(`${BASE}/recall`);
+  await page.goto(`${BASE}/app/recall`);
   await page.getByLabel("Where is it?").fill("Where are my keys?");
   await page.getByRole("button", { name: "Ask" }).click();
   await answer.waitFor();
@@ -147,7 +147,7 @@ try {
   );
 
   // ------------------------------------------------------ 8. Previous history intact
-  await page.goto(`${BASE}/library`);
+  await page.goto(`${BASE}/app/library`);
   await page.getByRole("link", { name: /Keys/ }).first().click();
   await page.getByText("2 confirmed").waitFor();
   const historyText = await page.locator("#history-heading").locator("..").locator("..").innerText();
@@ -160,7 +160,7 @@ try {
 
   // ------------------------------------------------------ 9. Refresh persistence
   await page.reload();
-  await page.goto(`${BASE}/recall`);
+  await page.goto(`${BASE}/app/recall`);
   await page.getByLabel("Where is it?").fill("Where are my keys?");
   await page.getByRole("button", { name: "Ask" }).click();
   await answer.waitFor();
@@ -172,7 +172,7 @@ try {
   );
 
   // ------------------------------------------------------ 10–11. Forget Keys
-  await page.goto(`${BASE}/library`);
+  await page.goto(`${BASE}/app/library`);
   await page.getByRole("link", { name: /Keys/ }).first().click();
   await page.getByRole("button", { name: "Forget Keys" }).click();
   await dialog.waitFor();
@@ -183,10 +183,10 @@ try {
     "dialog names object and history count",
   );
   await page.getByRole("button", { name: "Forget object" }).click();
-  await page.waitForURL("**/library");
+  await page.waitForURL("**/app/library");
   record("10. Delete Keys and its placement history", true, "returned to library");
 
-  await page.goto(`${BASE}/recall`);
+  await page.goto(`${BASE}/app/recall`);
   await page.getByLabel("Where is it?").fill("Where are my keys?");
   await page.getByRole("button", { name: "Ask" }).click();
   await page.getByText(/I don’t have a memory for/).waitFor();
@@ -224,7 +224,7 @@ try {
   record("12d. No page errors", pageErrors.length === 0, pageErrors.join(" | "));
 
   // ------------------------------------------------------ Command flow
-  await page.goto(`${BASE}/command`);
+  await page.goto(`${BASE}/app/command`);
   await page.getByLabel("Place context").selectOption({ label: "Bedroom" });
   await page.getByLabel("Your command").fill("This is my reading nook.");
   await page.getByRole("button", { name: "Run" }).click();
@@ -290,12 +290,12 @@ try {
     socket.on("framereceived", (frame) => privacyFrames.push(String(frame.payload ?? frame)));
   });
 
-  await privacyPage.goto(`${BASE}/teach`);
+  await privacyPage.goto(`${BASE}/app/teach`);
   await privacyPage.getByLabel("What is this place called?").fill(PLACE);
   await privacyPage.getByRole("button", { name: "Add this place" }).click();
   await privacyPage.getByRole("link", { name: PLACE, exact: true }).waitFor();
 
-  await privacyPage.goto(`${BASE}/remember`);
+  await privacyPage.goto(`${BASE}/app/remember`);
   await privacyPage.getByLabel("What is the object?").fill(OBJECT);
   await privacyPage.getByLabel("Other names for it").fill(ALIAS);
   await privacyPage.getByLabel("Where is it?").selectOption({ label: PLACE });
@@ -311,7 +311,7 @@ try {
   const shortcutState = JSON.stringify(await privacyPage.evaluate(() => history.state));
   record(
     "P1. Recall shortcut uses a clean URL",
-    shortcutUrl === `${BASE}/recall` &&
+    shortcutUrl === `${BASE}/app/recall` &&
       !shortcutUrl.includes("?") &&
       !markerPattern.test(shortcutUrl),
     shortcutUrl,
@@ -336,7 +336,7 @@ try {
   const reloadValue = await privacyPage.getByLabel("Where is it?").inputValue();
   record(
     "P4. Reload is clean and does not resurrect prefill",
-    reloadUrl === `${BASE}/recall` &&
+    reloadUrl === `${BASE}/app/recall` &&
       !markerPattern.test(reloadUrl) &&
       !markerPattern.test(reloadState) &&
       reloadValue === "",
@@ -345,13 +345,13 @@ try {
 
   // Object detail: no ID or name in the path, and reload keeps working via
   // local navigation state.
-  await privacyPage.goto(`${BASE}/library`);
+  await privacyPage.goto(`${BASE}/app/library`);
   await privacyPage.getByRole("link", { name: new RegExp(OBJECT) }).first().click();
   await privacyPage.getByRole("heading", { name: OBJECT }).waitFor();
   const detailUrl = privacyPage.url();
   record(
     "P5. Object detail URL has no ID or name",
-    detailUrl === `${BASE}/library/object` &&
+    detailUrl === `${BASE}/app/library/object` &&
       !markerPattern.test(detailUrl) &&
       !UUID.test(detailUrl),
     detailUrl,
@@ -361,7 +361,7 @@ try {
   const detailReloadUrl = privacyPage.url();
   record(
     "P6. Object detail reload stays clean and usable",
-    detailReloadUrl === `${BASE}/library/object` && !UUID.test(detailReloadUrl),
+    detailReloadUrl === `${BASE}/app/library/object` && !UUID.test(detailReloadUrl),
     detailReloadUrl,
   );
 
@@ -374,7 +374,7 @@ try {
   const rememberValue = await privacyPage.getByLabel("What is the object?").inputValue();
   record(
     "P7. Remember shortcut prefills without a URL or history leak",
-    rememberUrl === `${BASE}/remember` &&
+    rememberUrl === `${BASE}/app/remember` &&
       !markerPattern.test(rememberUrl) &&
       !markerPattern.test(rememberState) &&
       rememberValue === OBJECT,
@@ -384,7 +384,7 @@ try {
   const rememberReloadValue = await privacyPage.getByLabel("What is the object?").inputValue();
   record(
     "P8. Reload clears the prefilled object name",
-    privacyPage.url() === `${BASE}/remember` && rememberReloadValue === "",
+    privacyPage.url() === `${BASE}/app/remember` && rememberReloadValue === "",
     `input="${rememberReloadValue}"`,
   );
 
@@ -400,7 +400,7 @@ try {
   const legacyInput = await privacyPage.getByLabel("Where is it?").inputValue();
   record(
     "P9. Legacy query URL is sanitized before rendering",
-    legacyUrl === `${BASE}/recall` && legacyInput === "",
+    legacyUrl === `${BASE}/app/recall` && legacyInput === "",
     `${legacyUrl}; input="${legacyInput}"`,
   );
   record(
@@ -424,11 +424,11 @@ try {
       }),
   );
   await privacyPage.goto(`${BASE}/library/objects/${objectId}?q=${OBJECT}`);
-  await privacyPage.waitForURL(`${BASE}/library`);
+  await privacyPage.waitForURL(`${BASE}/app/library`);
   const legacyPathUrl = privacyPage.url();
   record(
     "P11. Legacy identifier path is replaced with the Library",
-    legacyPathUrl === `${BASE}/library` && !legacyPathUrl.includes(objectId),
+    legacyPathUrl === `${BASE}/app/library` && !legacyPathUrl.includes(objectId),
     legacyPathUrl,
   );
 
@@ -522,12 +522,12 @@ try {
     });
   };
 
-  await cameraPage.goto(`${BASE}/teach`);
+  await cameraPage.goto(`${BASE}/app/teach`);
   await cameraPage.getByLabel("What is this place called?").fill("MarlinNook");
   await cameraPage.getByRole("button", { name: "Add this place" }).click();
   await cameraPage.getByRole("link", { name: "MarlinNook", exact: true }).waitFor();
 
-  await cameraPage.goto(`${BASE}/remember`);
+  await cameraPage.goto(`${BASE}/app/remember`);
   record(
     "C1. Camera is off until the deliberate tap",
     (await cameraPage.evaluate(() => window.__cameraAudit.requests)) === 0 &&
@@ -546,7 +546,7 @@ try {
 
   // Navigation must stop the stream without a full page reload.
   await cameraPage.getByRole("link", { name: "Home", exact: true }).first().click();
-  await cameraPage.waitForURL(`${BASE}/`);
+  await cameraPage.waitForURL(`${BASE}/app`);
   record(
     "C3. Navigation stops the camera",
     (await cameraPage.evaluate(() => window.__cameraAudit.stops)) >= 1 &&
@@ -554,7 +554,7 @@ try {
     "track stop observed after route change",
   );
 
-  await cameraPage.goto(`${BASE}/remember`);
+  await cameraPage.goto(`${BASE}/app/remember`);
   await cameraPage.getByLabel("What is the object?").fill("AmberFinch");
   await cameraPage.getByLabel("Where is it?").selectOption({ label: "MarlinNook" });
   await cameraPage.getByLabel("Any detail that helps").fill("copper-lantern-8");
@@ -619,7 +619,35 @@ try {
       : "no photo stored",
   );
 
-  await cameraPage.goto(`${BASE}/recall`);
+  // A text-only placement verifies that the returning home shows real records
+  // grouped by day, but reserves thumbnails for placements with a saved photo.
+  await cameraPage.goto(`${BASE}/app/remember`);
+  await cameraPage.getByLabel("What is the object?").fill("SlateRobin");
+  await cameraPage.getByLabel("Where is it?").selectOption({ label: "MarlinNook" });
+  await cameraPage.getByRole("button", { name: "Review placement" }).click();
+  await cameraPage.getByRole("dialog").waitFor();
+  await cameraPage.getByRole("button", { name: "Confirm and save" }).click();
+  await cameraPage.getByText("Saved to this browser").waitFor();
+
+  await cameraPage.goto(`${BASE}/app`);
+  await cameraPage.getByRole("heading", { name: "Recently remembered." }).waitFor();
+  const returningHome = await cameraPage.locator("main").innerText();
+  record(
+    "C8b. Returning home groups real records by day",
+    /today/i.test(returningHome) &&
+      returningHome.includes("AmberFinch") &&
+      returningHome.includes("SlateRobin"),
+    "Today group shows both confirmed placements",
+  );
+  record(
+    "C8c. Home thumbnail appears only for a saved photo",
+    (await cameraPage.locator('img[alt="User-confirmed photo for AmberFinch"]').count()) === 1 &&
+      (await cameraPage.locator('img[alt*="SlateRobin"]').count()) === 0,
+    "1 real photo thumbnail; text-only placement has none",
+  );
+  await cameraPage.screenshot({ path: `${SHOTS}/home-returning.png`, fullPage: true });
+
+  await cameraPage.goto(`${BASE}/app/recall`);
   await cameraPage.getByLabel("Where is it?").fill("Where is AmberFinch?");
   await cameraPage.getByRole("button", { name: "Ask" }).click();
   const cameraAnswer = cameraPage.locator("article").filter({ hasText: "Last confirmed location" });
@@ -634,7 +662,7 @@ try {
     photoCaption.replace(/\n/g, " ").slice(0, 180),
   );
 
-  await cameraPage.goto(`${BASE}/library`);
+  await cameraPage.goto(`${BASE}/app/library`);
   await cameraPage.getByRole("link", { name: /AmberFinch/ }).first().click();
   await cameraPage.getByRole("heading", { name: "AmberFinch" }).waitFor();
   record(
@@ -663,7 +691,7 @@ try {
   );
 
   // A second object verifies object-level deletion, then clear-all.
-  await cameraPage.goto(`${BASE}/remember`);
+  await cameraPage.goto(`${BASE}/app/remember`);
   await cameraPage.getByLabel("What is the object?").fill("CedarMoth");
   await cameraPage.getByLabel("Where is it?").selectOption({ label: "MarlinNook" });
   await cameraPage.getByRole("button", { name: "Add a photo" }).click();
@@ -675,12 +703,12 @@ try {
   await cameraPage.getByRole("dialog").waitFor();
   await cameraPage.getByRole("button", { name: "Confirm and save" }).click();
   await cameraPage.getByText("Saved to this browser").waitFor();
-  await cameraPage.goto(`${BASE}/library`);
+  await cameraPage.goto(`${BASE}/app/library`);
   await cameraPage.getByRole("link", { name: /CedarMoth/ }).first().click();
   await cameraPage.getByRole("button", { name: "Forget CedarMoth" }).click();
   await cameraPage.getByRole("dialog").waitFor();
   await cameraPage.getByRole("button", { name: "Forget object" }).click();
-  await cameraPage.waitForURL("**/library");
+  await cameraPage.waitForURL("**/app/library");
   const afterForget = await readCameraMemory();
   record(
     "C13. Forgetting the object removes its photo",
@@ -689,7 +717,7 @@ try {
     "object and photo bytes removed together",
   );
 
-  await cameraPage.goto(`${BASE}/privacy`);
+  await cameraPage.goto(`${BASE}/app/privacy`);
   await cameraPage.getByRole("button", { name: "Clear all data" }).click();
   await cameraPage.getByLabel("Type DELETE to confirm").fill("DELETE");
   await cameraPage.getByRole("button", { name: "Delete everything" }).click();
@@ -706,7 +734,7 @@ try {
   await page.goto(`${BASE}/`);
   await page.screenshot({ path: `${SHOTS}/home-mobile.png`, fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`${BASE}/recall`);
+  await page.goto(`${BASE}/app/recall`);
   await page.screenshot({ path: `${SHOTS}/recall-desktop.png`, fullPage: true });
 } catch (error) {
   record("UNEXPECTED", false, error.message);

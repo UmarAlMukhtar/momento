@@ -1,0 +1,69 @@
+PASS — 1. Register Bedroom :: Bedroom appears in Your places
+PASS — 2. Register Study Table under Bedroom :: path shown as Bedroom → Study Table
+PASS — 3a. Placement requires confirmation :: review dialog shows object, place and time
+PASS — 3. Record Keys on Study Table :: confirmed and saved
+PASS — 4. Ask “Where are my keys?” :: returns Keys at Bedroom → Study Table
+PASS — 5. Verify location, timestamp and provenance :: timestamp=true; text="LAST CONFIRMED LOCATION  Keys  Bedroom → Study Table  Recorded just now · Dec 12, 2026, 10:48 AM  YOUR NOTE  beside the blue notebook  How it was recorded: Recorded with the form Also known as: house keys  This is a memo"
+PASS — 6a. Register Kitchen and Counter :: Counter nested under Kitchen
+PASS — 6. Move Keys to Kitchen → Counter
+PASS — 7. Recall returns the latest placement :: Kitchen → Counter returned
+PASS — 8. Inspect previous placement history :: both placements listed, newest first
+PASS — 9. Refresh and memories persist :: IndexedDB data survives a full reload
+PASS — 10a. Deletion asks for confirmation :: dialog names object and history count
+PASS — 10. Delete Keys and its placement history :: returned to library
+PASS — 11. Subsequent recall returns unknown :: honest unknown-object response
+PASS — 12a. No external network requests :: 46 requests total, all to the app's own origin
+PASS — 12b. Personal content absent from request URLs
+PASS — 12c. No personal content in console logs :: 0 console messages
+PASS — 12d. No page errors
+PASS — C1. Command teaches a place :: “This is my reading nook.” added under Bedroom
+PASS — C2. Command asks for placement confirmation
+PASS — C3. Command saves after confirmation
+PASS — C4. Command recall works :: command provenance shown
+PASS — C5. Missing place is asked for, not guessed :: offers Teach “garden bench”
+PASS — P1. Recall shortcut uses a clean URL :: http://127.0.0.1:4173/app/recall
+PASS — P2. Prefill is absent from history state :: {"usr":null,"key":"hs8kn2tn","idx":1}
+PASS — P3. Recall shortcut still answers :: answer rendered from IndexedDB, not from the URL
+PASS — P4. Reload is clean and does not resurrect prefill :: http://127.0.0.1:4173/app/recall; input=""
+PASS — P5. Object detail URL has no ID or name :: http://127.0.0.1:4173/app/library/object
+PASS — P6. Object detail reload stays clean and usable :: http://127.0.0.1:4173/app/library/object
+PASS — P7. Remember shortcut prefills without a URL or history leak :: http://127.0.0.1:4173/app/remember; input="ZirconHarbor"
+PASS — P8. Reload clears the prefilled object name :: input=""
+PASS — P9. Legacy query URL is sanitized before rendering :: http://127.0.0.1:4173/app/recall; input=""
+PASS — P10. Documented limitation: legacy document GET still reached the host :: HTTP 200 before JavaScript could replace the address
+PASS — P11. Legacy identifier path is replaced with the Library :: http://127.0.0.1:4173/app/library
+PASS — P12. Normal requests contain no markers, IDs or bodies :: 34 requests; 2 intentional legacy document GETs
+PASS — P13. No WebSockets or socket frames :: 0 sockets, 0 frames
+PASS — P14. No referrer leaks memory content or IDs :: referrer=""; meta referrer is no-referrer
+PASS — P15. Only intentional legacy requests carried markers :: 2 legacy document GETs, both documented
+PASS — C1. Camera is off until the deliberate tap :: 0 getUserMedia calls and no video element before opt-in
+PASS — C2. Opt-in opens the real preview :: 1 getUserMedia request; live video visible
+PASS — C3. Navigation stops the camera :: track stop observed after route change
+PASS — C4. Taking one still stops the camera immediately :: 1 track stops; review image shown
+PASS — C5. Nothing is stored before confirmation :: review still exists only in page memory
+PASS — C6. Cancel/retake leaves no retained image :: no attached preview and no placement after cancel
+PASS — C7. Review dialog shows the chosen still :: photo shown before the final save
+PASS — C8. Photo is stored locally with the confirmed placement :: 640×360, 4105 bytes
+PASS — C8b. Returning home groups real records by day :: Today group shows both confirmed placements
+PASS — C8c. Home thumbnail appears only for a saved photo :: 1 real photo thumbnail; text-only placement has none
+PASS — C9. Recall shows the saved photo with honest labels :: User-confirmed photo · captured Dec 12, 2026, 10:49 AM. This is the still you chose at that time — not object recognition, and not a live or present-day view.
+PASS — C10. History shows the same saved context :: photo visible in the object history
+PASS — C11. Photo persists across a full reload :: same IndexedDB still after reload
+PASS — C12. Deleting the placement removes its photo :: no photo bytes remain after placement deletion
+PASS — C13. Forgetting the object removes its photo :: object and photo bytes removed together
+PASS — C14. Clear-all removes every photo :: 0 placements and no photo bytes remain
+
+54/54 checks passed
+NETWORK: [
+  "http://127.0.0.1:4173/app/teach",
+  "http://127.0.0.1:4173/assets/index-CfDbTu5-.js",
+  "http://127.0.0.1:4173/assets/index-C8vxHG6E.css",
+  "http://127.0.0.1:4173/favicon.svg",
+  "http://127.0.0.1:4173/app/remember",
+  "http://127.0.0.1:4173/app/recall",
+  "http://127.0.0.1:4173/app/library",
+  "http://127.0.0.1:4173/app/library/object",
+  "http://127.0.0.1:4173/app/command",
+  "http://127.0.0.1:4173/api/voice/status",
+  "http://127.0.0.1:4173/"
+]

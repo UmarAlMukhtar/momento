@@ -19,12 +19,15 @@ describe("safeAddress", () => {
 
   it("collapses legacy object and place identifier paths", () => {
     expect(safeAddress("/library/objects/0b7c9e10-6a11-4d2e-9f30-1a2b3c4d5e6f", "", "")).toBe(
-      "/library",
+      "/app/library",
     );
     expect(safeAddress("/library/locations/0b7c9e10-6a11-4d2e-9f30-1a2b3c4d5e6f", "", "")).toBe(
-      "/library",
+      "/app/library",
     );
-    expect(safeAddress("/library/objects/0b7c9e10/history", "?q=x", "#Keys")).toBe("/library");
+    expect(safeAddress("/library/objects/0b7c9e10/history", "?q=x", "#Keys")).toBe("/app/library");
+    expect(
+      safeAddress("/app/library/objects/0b7c9e10-6a11-4d2e-9f30-1a2b3c4d5e6f", "?q=x", "#Keys"),
+    ).toBe("/app/library");
   });
 
   it("keeps ordinary routes untouched and never adds a query", () => {

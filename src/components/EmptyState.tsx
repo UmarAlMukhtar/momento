@@ -32,8 +32,8 @@ export function InlineMessage({
 }) {
   const styles = {
     info: "border-teal-line bg-teal-soft text-teal-deep",
-    warning: "border-[#e4d3b4] bg-[#faf3e5] text-[#6d5525]",
-    danger: "border-[#e3c9bf] bg-clay-soft text-[#7c3a27]",
+    warning: "border-[#5C4A2E] bg-[#2E271C] text-[#D8BE8A]",
+    danger: "border-clay/35 bg-clay-soft text-[#E7A38C]",
   }[tone];
   return (
     <div className={`rounded-xl border px-4 py-3.5 ${styles}`} role={tone === "danger" ? "alert" : "status"}>

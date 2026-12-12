@@ -98,14 +98,14 @@ const readMemory = () =>
   );
 
 try {
-  await page.goto(`${BASE}/teach`);
+  await page.goto(`${BASE}/app/teach`);
   await page.getByLabel("What is this place called?").fill("Bedroom");
   await page.getByRole("button", { name: "Add this place" }).click();
   await page.getByLabel("What is this place called?").fill("Study Table");
   await page.getByRole("button", { name: "Add this place" }).click();
   await page.getByRole("link", { name: "Study Table", exact: true }).waitFor();
 
-  await page.goto(`${BASE}/command`);
+  await page.goto(`${BASE}/app/command`);
   await page.getByRole("button", { name: "Speak a command" }).waitFor();
   record(
     "V1. Voice stays off until the explicit start",
@@ -200,7 +200,7 @@ try {
     wallet?.photo ? `${wallet.photo.width}×${wallet.photo.height}, ${wallet.photo.bytes} bytes` : "no photo",
   );
 
-  await page.goto(`${BASE}/recall`);
+  await page.goto(`${BASE}/app/recall`);
   await page.getByLabel("Where is it?").fill("Where is my wallet?");
   await page.getByRole("button", { name: "Ask" }).click();
   const answer = page.locator("article").filter({ hasText: "Last confirmed location" });
@@ -215,7 +215,7 @@ try {
     "location, command provenance and photo shown together",
   );
 
-  await page.goto(`${BASE}/command`);
+  await page.goto(`${BASE}/app/command`);
   await page.getByRole("button", { name: "Speak a command" }).waitFor();
   const beforeTimeout = voiceRequests.length;
   voiceReply = "Where is my wallet?";
@@ -255,7 +255,7 @@ try {
       body: JSON.stringify({ state: "ready", detail: "Synthetic local model ready." }),
     }),
   );
-  await deniedPage.goto(`${BASE}/command`);
+  await deniedPage.goto(`${BASE}/app/command`);
   await deniedPage.getByRole("button", { name: "Speak a command" }).click();
   await deniedPage.getByText(/Microphone permission was not granted/).waitFor();
   record(
@@ -276,7 +276,7 @@ try {
   // No runner: this is the actual hosted/static fallback, not a mocked error.
   const unavailableContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const unavailablePage = await unavailableContext.newPage();
-  await unavailablePage.goto(`${BASE}/command`);
+  await unavailablePage.goto(`${BASE}/app/command`);
   await unavailablePage.getByText(/The local voice runner is not available here/).waitFor();
   record(
     "V14. Missing local runner leaves typed commands usable",

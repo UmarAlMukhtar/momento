@@ -48,7 +48,6 @@ export function Privacy() {
   return (
     <div className="max-w-3xl">
       <PageHeader
-        eyebrow="Privacy Centre"
         title="Your memories, under your control"
         description="Memento is built so that remembering where you put something does not require recording your life. Here is exactly what that means — including the limits."
       />
@@ -165,8 +164,8 @@ export function Privacy() {
           <code className="mx-1 rounded bg-paper-sunken px-1.5 py-0.5 text-[0.85em]">?q=…</code>
           or identifier paths are replaced at the app boundary without displaying their contents.
         </p>
-        <div className="mt-4 rounded-xl border border-[#e4d3b4] bg-[#faf3e5] px-4 py-3.5">
-          <p className="text-sm leading-relaxed text-[#6d5525]">
+        <div className="mt-4 rounded-xl border border-[#5C4A2E] bg-[#2E271C] px-4 py-3.5">
+          <p className="text-sm leading-relaxed text-[#D8BE8A]">
             <strong className="font-semibold">An old bookmark can still reach a host first.</strong>{" "}
             A browser must request a bookmarked URL before any JavaScript can clean it. If that URL
             contains an old query or ID, the host or proxy serving the app may see it in its access
@@ -255,7 +254,7 @@ export function Privacy() {
               <p className="font-medium text-ink">Inspect or correct memories</p>
               <p className="text-sm text-ink-muted">Every place and object can be opened, edited or deleted.</p>
             </div>
-            <Link to="/library" className="btn-secondary shrink-0">
+            <Link to="/app/library" className="btn-secondary shrink-0">
               Open Memory Library
             </Link>
           </div>
@@ -272,7 +271,7 @@ export function Privacy() {
             </button>
           </div>
 
-          <div className="flex flex-col gap-3 rounded-xl border border-[#e3c9bf] bg-clay-soft/40 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 rounded-xl border border-clay/35 bg-clay-soft/50 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-medium text-ink">Delete everything</p>
               <p className="text-sm text-ink-muted">
@@ -304,7 +303,7 @@ export function Privacy() {
           understanding. Local AI vision and cloud AI remain out of scope, and no simulated AI
           behaviour is included.
         </p>
-        <Link to="/" className="btn-quiet mt-4 -ml-3">
+        <Link to="/app" className="btn-quiet mt-4 -ml-3">
           ← Back to Memento
         </Link>
       </section>

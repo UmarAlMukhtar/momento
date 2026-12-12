@@ -6,7 +6,7 @@ export function NotFound() {
     <EmptyState
       title="This page isn’t here"
       action={
-        <Link to="/" className="btn-primary">
+        <Link to="/app" className="btn-primary">
           Back to Memento
         </Link>
       }

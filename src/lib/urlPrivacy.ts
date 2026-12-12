@@ -11,10 +11,10 @@
 const SAFE_HASH = "#main";
 
 /** Older builds exposed `/library/objects/:id` and `/library/locations/:id`. */
-const LEGACY_IDENTIFIER_PATH = /^\/library\/(?:objects|locations)\/[^/]+(?:\/.*)?$/;
+const LEGACY_IDENTIFIER_PATH = /^(?:\/app)?\/library\/(?:objects|locations)\/[^/]+(?:\/.*)?$/;
 
 export function cleanPathname(pathname: string): string {
-  return LEGACY_IDENTIFIER_PATH.test(pathname) ? "/library" : pathname;
+  return LEGACY_IDENTIFIER_PATH.test(pathname) ? "/app/library" : pathname;
 }
 
 /**
