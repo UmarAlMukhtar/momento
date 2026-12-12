@@ -13,6 +13,7 @@
     "test:watch": "vitest",
     "test:e2e": "node scripts/acceptance.mjs",
     "test:voice": "node scripts/voice-acceptance.mjs",
+    "test:responsive": "node scripts/responsive-acceptance.mjs",
     "test:python": "python3 -m unittest discover -s tests -v"
   },
   "dependencies": {

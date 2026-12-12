@@ -2,9 +2,11 @@
 
 **Remember your world. Without recording your life.**
 
-Memento is a privacy-first, mobile-first spatial memory assistant built for TechX CogniCraft 2026. It helps people — especially neurodivergent people with cognitive or executive-function difficulties — keep track of where everyday objects were last placed. Teach it a room, tell it where your keys are, and ask later. Everything stays in your browser.
+Memento is a privacy-first spatial memory assistant built for TechX CogniCraft 2026. It helps people — especially neurodivergent people with cognitive or executive-function difficulties — keep track of where everyday objects were last placed. Teach it a room, tell it where your keys are, and ask later. Everything stays in your browser.
 
-![Memento home screen](screenshots/home-mobile.png)
+The redesigned interface uses a persistent, familiar mobile shell with a top-left wordmark, a labelled Search shortcut and four safe-area tabs. At 900 px and wider it becomes a full-width editorial site with a horizontal header, split hero and functional workspace. The bundled photograph of silver keys on a cobalt notebook and pale oak is an illustration, not a saved memory or live view.
+
+![Memento desktop home](screenshots/redesign-desktop.png)
 
 ## What it does
 
@@ -46,6 +48,7 @@ npm test          # engine, parser, photo bounds, camera/voice helpers and Index
 npm run typecheck # TypeScript project check
 npm run build     # production build into dist/
 npm run preview   # serve the production build on port 3000
+npm run test:responsive # 320/390/tablet/900/desktop layouts, focus, motion and camera presentation
 ```
 
 ## Local voice runner
@@ -62,7 +65,7 @@ Open <http://127.0.0.1:8080>. Point `--model-dir` at an existing faster-whisper-
 
 ## Browser acceptance test
 
-`scripts/acceptance.mjs` drives the production build through all twelve acceptance steps, the command interface and the optional camera flow, using Playwright and the system Chromium. `scripts/voice-acceptance.mjs` adds the opt-in recording lifecycle, editable transcript, spoken placement with photo context, denied microphone and missing-runner fallbacks, using a mocked same-origin transcription endpoint. Both use Chromium's fake media devices: they are synthetic sensor evidence, not proof from a physical camera or microphone.
+`scripts/acceptance.mjs` drives the production build through all twelve acceptance steps, the command interface and the optional camera flow, using Playwright and the system Chromium. `scripts/voice-acceptance.mjs` adds the opt-in recording lifecycle, editable transcript, spoken placement with photo context, denied microphone and missing-runner fallbacks, using a mocked same-origin transcription endpoint. `scripts/responsive-acceptance.mjs` checks 320, 390, 768, 900 and 1440 px layouts, navigation, target sizes, focus visibility, reduced motion and the dark camera review. All use Chromium's fake media devices: they are synthetic sensor evidence, not proof from a physical camera or microphone.
 
 ```bash
 npm run build
@@ -70,7 +73,7 @@ npx vite preview --host 127.0.0.1 --port 4173 &
 CHROME_PATH=/usr/bin/chromium BASE_URL=http://127.0.0.1:4173 npm run test:e2e
 ```
 
-`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The last runs passed 52 of 52 main acceptance checks and 15 of 15 voice checks against fresh browser profiles, 70 Vitest checks in 8 files, 10 Python decoder/endpoint checks, and 45 of 45 production audit checks; see [DEVELOPMENT.md](DEVELOPMENT.md) for the results and the real-versus-synthetic evidence distinction.
+`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The redesign runs passed 52 of 52 main acceptance checks, 15 of 15 voice checks and 60 of 60 responsive checks against fresh browser profiles, 70 Vitest checks in 8 files, 10 Python decoder/endpoint checks, and 45 of 45 production audit checks; see [DEVELOPMENT.md](DEVELOPMENT.md) for the results and the real-versus-synthetic evidence distinction.
 
 ## Project structure
 
@@ -80,7 +83,7 @@ src/storage/    Repository interface, in-memory test double, IndexedDB implement
 src/state/      React context that loads data and exposes engine actions
 src/components/ Reusable accessible UI (dialogs, fields, location picker, photo context, recall answer)
 src/pages/      Home, Teach, Remember, Recall, Library, object/location detail, Command, Privacy
-scripts/        Browser acceptance tests (main and voice)
+scripts/        Browser acceptance tests (main, voice and responsive)
 tests/          Python decoder and loopback endpoint tests
 local_voice_server.py  Static app + bounded local transcription endpoint
 ```
@@ -89,5 +92,6 @@ local_voice_server.py  Static app + bounded local transcription endpoint
 
 - [architecture.md](architecture.md) — system design, data model, recall algorithm, design direction, Phase 2 integration points.
 - [requirements.md](requirements.md) — Phase 1 product requirements and constraints.
+- [DESIGN.md](DESIGN.md) — porcelain/cobalt tokens, responsive shell, components, states and cited design rationales.
 - [DEVELOPMENT.md](DEVELOPMENT.md) — implemented functionality, test results, limitations and Phase 2 notes.
 - [PHASE2.md](PHASE2.md) — integration architecture for local Qwen3-VL vision and further speech work (design).

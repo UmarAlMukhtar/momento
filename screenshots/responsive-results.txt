@@ -1,0 +1,62 @@
+PASS — R-320. No horizontal overflow :: overflow=0px
+PASS — R-390. No horizontal overflow :: overflow=0px
+PASS — R-tablet. No horizontal overflow :: overflow=0px
+PASS — R-900. No horizontal overflow :: overflow=0px
+PASS — R-desktop. No horizontal overflow :: overflow=0px
+PASS — M-320. Mobile wordmark and Search shortcut are visible
+PASS — M-320. Wordmark is top left and Search is top right :: brand=(16,8) searchX=205.703125
+PASS — M-320. Header controls meet 44px targets :: brand=48 search=44
+PASS — M-320. Persistent Home/Remember/Recall/Library tabs :: Home / Remember / Recall / Library
+PASS — M-320. Bottom tabs sit on the viewport edge with a safe-area container :: bottom=700
+PASS — M-320. Every mobile tab meets 44px target height :: 68, 68, 68, 68
+PASS — M-320. Real Remember and Recall actions are in the first viewport :: rememberBottom=385.453125 recallBottom=445.453125 navTop=623
+PASS — M-320. Teach and Command are easy to find on Home
+PASS — M-320. Search shortcut opens clean Recall
+PASS — M-320. Remember tab navigates to /remember
+PASS — M-320. Recall tab navigates to /recall
+PASS — M-320. Library tab navigates to /library
+PASS — M-320. Home tab navigates to /
+PASS — F-320. Skip link receives first focus
+PASS — F-320. Wordmark focus is visible :: {"width":"3px","style":"solid","color":"rgb(41, 75, 197)"}
+PASS — F-320. Search follows the wordmark in focus order
+PASS — F-320. Reduced motion removes long transitions :: 1e-05s
+PASS — M-390. Mobile wordmark and Search shortcut are visible
+PASS — M-390. Wordmark is top left and Search is top right :: brand=(16,8) searchX=275.703125
+PASS — M-390. Header controls meet 44px targets :: brand=48 search=44
+PASS — M-390. Persistent Home/Remember/Recall/Library tabs :: Home / Remember / Recall / Library
+PASS — M-390. Bottom tabs sit on the viewport edge with a safe-area container :: bottom=844
+PASS — M-390. Every mobile tab meets 44px target height :: 68, 68, 68, 68
+PASS — M-390. Real Remember and Recall actions are in the first viewport :: rememberBottom=358.953125 recallBottom=418.953125 navTop=767
+PASS — M-390. Teach and Command are easy to find on Home
+PASS — M-390. Search shortcut opens clean Recall
+PASS — M-390. Remember tab navigates to /remember
+PASS — M-390. Recall tab navigates to /recall
+PASS — M-390. Library tab navigates to /library
+PASS — M-390. Home tab navigates to /
+PASS — F-390. Skip link receives first focus
+PASS — F-390. Wordmark focus is visible :: {"width":"3px","style":"solid","color":"rgb(41, 75, 197)"}
+PASS — F-390. Search follows the wordmark in focus order
+PASS — F-390. Reduced motion removes long transitions :: 1e-05s
+PASS — D-900. Desktop navigation is horizontal and visible
+PASS — D-900. All seven desktop routes are present :: Home / Teach / Remember / Recall / Library / Command / Privacy
+PASS — D-900. No bottom navigation bar on desktop
+PASS — D-900. Editorial headline and short copy are present
+PASS — D-900. Remember and Recall actions are visible
+PASS — D-900. Bundled editorial illustration is present
+PASS — D-900. Functional workspace spans the desktop canvas :: workspaceWidth=852
+PASS — D-900. Desktop focus starts on the clickable wordmark
+PASS — D-900. Desktop Command route remains available
+PASS — D-desktop. Desktop navigation is horizontal and visible
+PASS — D-desktop. All seven desktop routes are present :: Home / Teach / Remember / Recall / Library / Command / Privacy
+PASS — D-desktop. No bottom navigation bar on desktop
+PASS — D-desktop. Editorial headline and short copy are present
+PASS — D-desktop. Remember and Recall actions are visible
+PASS — D-desktop. Bundled editorial illustration is present
+PASS — D-desktop. Functional workspace spans the desktop canvas :: workspaceWidth=1200
+PASS — D-desktop. Desktop focus starts on the clickable wordmark
+PASS — D-desktop. Desktop Command route remains available
+PASS — CAM. Live camera uses a dark surround with separate Stop and Shutter controls :: background=rgb(11, 16, 32)
+PASS — CAM. Review exposes Use, Retake and Cancel with camera off
+PASS — CAM. Cancel leaves no retained still
+
+60/60 responsive checks passed

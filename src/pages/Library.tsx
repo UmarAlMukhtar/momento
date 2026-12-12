@@ -76,7 +76,7 @@ export function Library() {
             aria-selected={tab === item.id}
             aria-controls={`panel-${item.id}`}
             onClick={() => setTab(item.id)}
-            className={`min-h-10 rounded-lg px-4 text-sm font-medium transition-colors ${
+            className={`min-h-11 rounded-lg px-4 text-sm font-medium transition-colors ${
               tab === item.id ? "bg-paper-raised text-ink shadow-sm" : "text-ink-muted hover:text-ink"
             }`}
           >
@@ -115,8 +115,17 @@ export function Library() {
                     {...objectLink(object.id)}
                     className="flex min-h-[5rem] items-center gap-4 px-4 py-4 transition-colors hover:bg-paper sm:px-5"
                   >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-paper-sunken text-ink-soft">
-                      <BoxIcon className="h-5 w-5" />
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-paper-sunken text-ink-soft">
+                      {placement?.photo ? (
+                        <img
+                          src={placement.photo.dataUrl}
+                          alt={`User-confirmed photo for ${object.name}`}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <BoxIcon className="h-5 w-5" />
+                      )}
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">

@@ -180,10 +180,10 @@ export function PhotoContextField({
     <div className="rounded-xl border border-paper-line bg-paper px-4 py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="field-label">Photo context</p>
+          <p className="field-label">Camera photo <span className="font-normal text-ink-faint">(optional)</span></p>
           <p className="field-hint mt-1">
-            Optional. A single still of the spot, for your own later reference. Camera stays off
-            until you tap.
+            One still of the spot, for your own later reference. Camera and microphone are separate;
+            the camera stays off until you tap.
           </p>
         </div>
         {value && mode === "idle" ? (
@@ -223,51 +223,81 @@ export function PhotoContextField({
       ) : null}
 
       {mode === "live" ? (
-        <div className="mt-3">
+        <div className="camera-shell mt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-white/80">
+            <span className="flex items-center gap-2 font-semibold text-white">
+              <span className="h-2 w-2 rounded-full bg-[#ff7a6b]" aria-hidden="true" />
+              Camera on
+            </span>
+            <span>Stops if you leave this tab</span>
+          </div>
           <video
             ref={videoRef}
             autoPlay
             muted
             playsInline
             aria-label="Live camera preview"
-            className="aspect-video w-full rounded-lg bg-ink object-cover"
+            className="aspect-[4/3] w-full bg-[#050812] object-cover sm:aspect-video"
           />
-          <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-            Camera is on only while this panel is open. Nothing is saved until you take a photo and
-            confirm the placement.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="btn-primary min-h-11 text-sm" onClick={takePhoto}>
-              Take photo
+          <div className="flex flex-wrap items-center justify-between gap-4 bg-[#0b1020] px-4 py-4">
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-white/25 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20"
+              onClick={cancel}
+            >
+              Stop camera
             </button>
-            <button type="button" className="btn-secondary min-h-11 text-sm" onClick={cancel}>
-              Cancel camera
+            <button
+              type="button"
+              aria-label="Take photo"
+              className="flex min-h-16 items-center gap-3 rounded-full text-sm font-semibold text-white"
+              onClick={takePhoto}
+            >
+              <span className="shutter" aria-hidden="true" />
+              <span className="pr-2">Take photo</span>
             </button>
           </div>
+          <p className="border-t border-white/10 px-4 py-3 text-xs leading-relaxed text-white/70">
+            Nothing is saved until you take a photo and confirm the placement.
+          </p>
         </div>
       ) : null}
 
       {mode === "review" && captured ? (
-        <div className="mt-3">
+        <div className="camera-shell mt-3">
+          <div className="flex items-center justify-between gap-2 px-4 py-3 text-xs text-white/80">
+            <span className="font-semibold text-white">Review still</span>
+            <span>Camera off</span>
+          </div>
           <img
             src={captured.dataUrl}
             alt={`Photo to review, captured ${formatAbsolute(captured.capturedAt)}`}
-            className="max-h-52 w-full rounded-lg object-cover"
+            className="max-h-64 w-full bg-[#050812] object-cover"
           />
-          <p className="mt-2 text-xs leading-relaxed text-ink-muted">
-            Review this still. It is attached only if you tap Use this photo and then confirm the
-            placement. The camera is already off.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="btn-primary min-h-11 text-sm" onClick={usePhoto}>
-              Use this photo
-            </button>
-            <button type="button" className="btn-secondary min-h-11 text-sm" onClick={() => void startCamera()}>
-              Retake
-            </button>
-            <button type="button" className="btn-quiet min-h-11 text-sm" onClick={cancel}>
-              Cancel
-            </button>
+          <div className="bg-[#0b1020] px-4 py-4">
+            <p className="text-xs leading-relaxed text-white/70">
+              Attached only if you tap Use this photo and then confirm the placement. The camera is
+              already off.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className="btn-primary min-h-11 text-sm" onClick={usePhoto}>
+                Use this photo
+              </button>
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-white/25 bg-white/10 px-4 text-sm font-semibold text-white hover:bg-white/20"
+                onClick={() => void startCamera()}
+              >
+                Retake
+              </button>
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-medium text-white/80 hover:bg-white/10 hover:text-white"
+                onClick={cancel}
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

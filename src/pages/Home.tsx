@@ -1,33 +1,17 @@
 import { Link } from "react-router-dom";
-import { BoxIcon, ClockIcon, CommandIcon, MapPinIcon, SearchIcon } from "../components/Icons";
+import {
+  ArrowRightIcon,
+  BoxIcon,
+  ClockIcon,
+  CommandIcon,
+  MapPinIcon,
+  SearchIcon,
+  ShieldIcon,
+} from "../components/Icons";
 import { locationPath, objectPlacements } from "../engine/locations";
 import { objectLink } from "../lib/navigation";
 import { formatRelative } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
-
-const actions = [
-  {
-    to: "/teach",
-    label: "Teach",
-    title: "Teach a place",
-    description: "Name a room, a table or a drawer. Build a simple map of your spaces, one place at a time.",
-    icon: MapPinIcon,
-  },
-  {
-    to: "/remember",
-    label: "Remember",
-    title: "Remember an object",
-    description: "Save where something is right now — with a note, and only after you confirm it.",
-    icon: BoxIcon,
-  },
-  {
-    to: "/recall",
-    label: "Recall",
-    title: "Recall a location",
-    description: "Ask where something is. See the last place you confirmed, and exactly when.",
-    icon: SearchIcon,
-  },
-];
 
 export function Home() {
   const { data, ready } = useMemory();
@@ -45,119 +29,212 @@ export function Home() {
     .slice(0, 3);
 
   return (
-    <div>
-      <section className="max-w-3xl">
-        <p className="eyebrow mb-3">A quieter memory aid</p>
-        <h1 className="font-display text-[2.6rem] leading-[1.05] tracking-[-0.015em] text-ink sm:text-6xl">
-          Remember your world.
-          <span className="mt-2 block text-ink-soft">Without recording your life.</span>
-        </h1>
-        <p className="muted mt-5 max-w-xl text-base sm:text-lg">
-          Memento keeps a private, local record of where you put things — so you can find your keys,
-          your glasses or your passport without searching every room.
-        </p>
-      </section>
-
-      <section aria-label="Main actions" className="mt-9 grid gap-4 sm:mt-12 sm:grid-cols-3">
-        {actions.map((action, index) => (
-          <Link
-            key={action.to}
-            to={action.to}
-            className="group card flex min-h-[11rem] flex-col p-6 transition-colors hover:border-teal-line focus-visible:border-teal sm:min-h-[15rem]"
+    <div className="space-y-9 wide:space-y-14">
+      <section
+        aria-labelledby="home-title"
+        className="grid gap-7 wide:grid-cols-[1.02fr_0.98fr] wide:items-center wide:gap-14"
+      >
+        <div className="wide:py-5">
+          <p className="eyebrow">A private spatial memory</p>
+          <h1
+            id="home-title"
+            className="mt-3 max-w-[14ch] font-display text-[2.35rem] font-bold leading-[0.98] tracking-[-0.055em] text-ink sm:text-[3.3rem] wide:text-[3.15rem] xl:text-[4.35rem]"
           >
-            <div className="flex items-center justify-between">
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-teal-soft text-teal-deep">
-                <action.icon className="h-6 w-6" />
-              </span>
-              <span className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-faint">
-                {String(index + 1).padStart(2, "0")}
-              </span>
-            </div>
-            <h2 className="mt-6 font-display text-[1.7rem] leading-tight text-ink">{action.title}</h2>
-            <p className="mt-2 text-[0.95rem] leading-relaxed text-ink-muted">{action.description}</p>
-            <span className="mt-auto inline-flex items-center gap-1.5 pt-5 text-sm font-semibold text-teal-deep">
-              {action.label}
-              <span aria-hidden="true" className="transition-transform group-hover:translate-x-0.5">
-                →
-              </span>
-            </span>
-          </Link>
-        ))}
-      </section>
+            Remember where
+            <span className="block">you left it.</span>
+          </h1>
+          <p className="mt-5 max-w-[34rem] text-[1.02rem] leading-relaxed text-ink-muted sm:text-lg">
+            Keep a quiet local record of where everyday things belong — keys, glasses, a passport.
+            Recall the last spot you confirmed, not a guess.
+          </p>
 
-      <section className="mt-10 grid gap-4 sm:mt-14 sm:grid-cols-[1.4fr_1fr]">
-        <div className="card p-6">
-          <div className="flex items-baseline justify-between gap-4">
-            <h2 className="section-title">Recently remembered</h2>
-            <Link to="/library" className="text-sm font-medium text-teal-deep hover:underline">
-              Memory Library
+          <div className="mt-6 flex flex-col gap-3 sm:flex-row wide:mt-8">
+            <Link to="/remember" className="btn-primary w-full sm:w-auto">
+              <BoxIcon className="h-[1.15rem] w-[1.15rem]" />
+              Remember something
+            </Link>
+            <Link to="/recall" className="btn-secondary w-full sm:w-auto">
+              <SearchIcon className="h-[1.15rem] w-[1.15rem]" />
+              Recall a location
             </Link>
           </div>
+
+          <div className="mt-5 flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-5">
+            <Link
+              to="/teach"
+              className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap font-semibold text-teal-deep hover:underline"
+            >
+              New here? Teach your first place
+              <ArrowRightIcon className="h-4 w-4" />
+            </Link>
+            <span className="flex items-center gap-2 text-ink-muted">
+              <ShieldIcon className="h-4 w-4 shrink-0 text-teal" />
+              No account. No uploads.
+            </span>
+          </div>
+        </div>
+
+        <figure className="overflow-hidden rounded-xl2 border border-paper-line bg-paper-raised shadow-lift">
+          <div className="relative">
+            <img
+              src="/images/study-table.webp"
+              alt="Illustrative photo of silver house keys resting on a cobalt notebook on a pale oak table"
+              className="aspect-[4/3] w-full object-cover"
+              width="1200"
+              height="900"
+              fetchPriority="high"
+            />
+            <span className="absolute left-3 top-3 rounded-full border border-white/60 bg-paper-raised/95 px-3 py-1.5 text-[0.68rem] font-bold uppercase tracking-[0.12em] text-ink-soft shadow-sm">
+              Illustrative example
+            </span>
+          </div>
+          <figcaption className="border-t border-paper-line px-4 py-3 text-xs leading-relaxed text-ink-muted">
+            Silver keys on a cobalt notebook, pale oak. This is an illustration — not a saved
+            memory, a camera view or a live location.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section aria-labelledby="tools-title" className="wide:hidden">
+        <div className="mb-3 flex items-end justify-between gap-4">
+          <h2 id="tools-title" className="section-title">
+            More ways in
+          </h2>
+          <span className="text-xs font-medium text-ink-muted">Local tools</span>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Link to="/teach" className="card flex min-h-[5.25rem] items-center gap-3 p-4">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-soft text-teal-deep">
+              <MapPinIcon className="h-5 w-5" />
+            </span>
+            <span>
+              <span className="block font-semibold text-ink">Teach a place</span>
+              <span className="mt-0.5 block text-xs text-ink-muted">Build your spaces</span>
+            </span>
+          </Link>
+          <Link to="/command" className="card flex min-h-[5.25rem] items-center gap-3 p-4">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-paper-sunken text-ink-soft">
+              <CommandIcon className="h-5 w-5" />
+            </span>
+            <span>
+              <span className="block font-semibold text-ink">Command box</span>
+              <span className="mt-0.5 block text-xs text-ink-muted">Type or use voice</span>
+            </span>
+          </Link>
+        </div>
+      </section>
+
+      <section className="grid gap-5 wide:grid-cols-[1.5fr_1fr]">
+        <div className="card p-5 sm:p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <p className="eyebrow">On this device</p>
+              <h2 className="section-title mt-1">Recently remembered</h2>
+            </div>
+            <Link
+              to="/library"
+              className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-teal-deep hover:underline"
+            >
+              Memory Library
+              <ArrowRightIcon className="h-4 w-4" />
+            </Link>
+          </div>
+
           {!ready ? (
             <p className="muted mt-4">Reading your local memories…</p>
           ) : recent.length === 0 ? (
             <div className="mt-4 rounded-xl border border-dashed border-paper-line bg-paper px-4 py-6">
-              <p className="text-[0.95rem] font-medium text-ink">Nothing saved yet.</p>
+              <p className="text-[0.95rem] font-semibold text-ink">Nothing saved yet.</p>
               <p className="muted mt-1">
-                Start by teaching one place, such as your bedroom. Then tell Memento where one thing
-                lives.
+                Teach one place, such as your bedroom, then record where one thing lives. Only
+                confirmed placements appear here.
               </p>
               <Link to="/teach" className="btn-primary mt-4 w-full sm:w-auto">
                 Teach your first place
               </Link>
             </div>
           ) : (
-            <ul className="mt-4 divide-y divide-paper-line">
+            <ul className="mt-3 divide-y divide-paper-line">
               {recent.map(({ object, placement, count }) => (
-                <li key={object.id} className="py-3 first:pt-1 last:pb-0">
-                  <Link {...objectLink(object.id)} className="group flex items-start gap-3 rounded-lg">
-                    <span className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-paper-sunken text-ink-soft">
-                      <BoxIcon className="h-4 w-4" />
+                <li key={object.id} className="py-1">
+                  <Link
+                    {...objectLink(object.id)}
+                    className="group flex min-h-[4.5rem] items-center gap-3 rounded-xl"
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-teal-soft text-teal-deep">
+                      {placement!.photo ? (
+                        <img
+                          src={placement!.photo.dataUrl}
+                          alt={`User-confirmed photo for ${object.name}`}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <BoxIcon className="h-5 w-5" />
+                      )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block font-medium text-ink group-hover:text-teal-deep">{object.name}</span>
+                      <span className="block font-semibold text-ink group-hover:text-teal-deep">
+                        {object.name}
+                      </span>
                       <span className="block truncate text-sm text-ink-muted">
                         {locationPath(data.locations, placement!.locationId)}
                       </span>
                     </span>
-                    <span className="flex shrink-0 items-center gap-1 text-xs text-ink-faint">
-                      <ClockIcon className="h-3.5 w-3.5" />
-                      {formatRelative(placement!.recordedAt)}
+                    <span className="flex shrink-0 flex-col items-end gap-1 text-xs text-ink-faint">
+                      <span className="flex items-center gap-1">
+                        <ClockIcon className="h-3.5 w-3.5" />
+                        {formatRelative(placement!.recordedAt)}
+                      </span>
+                      {count > 1 ? <span>{count} placements</span> : null}
                     </span>
                   </Link>
-                  {count > 1 ? (
-                    <p className="ml-11 mt-1 text-xs text-ink-faint">{count} confirmed placements in history</p>
-                  ) : null}
                 </li>
               ))}
             </ul>
           )}
         </div>
 
-        <div className="flex flex-col gap-4">
-          <Link to="/command" className="card group flex items-start gap-4 p-6 transition-colors hover:border-teal-line">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-paper-sunken text-ink-soft">
-              <CommandIcon className="h-5 w-5" />
-            </span>
-            <span>
-              <span className="block font-semibold text-ink">Use the command box</span>
-              <span className="mt-1 block text-sm leading-relaxed text-ink-muted">
-                Type “This is my bedroom” or “Where are my keys?” and Memento will answer from your
-                local memories.
+        <div className="card p-5 sm:p-6">
+          <p className="eyebrow">Everyday tools</p>
+          <h2 className="section-title mt-1">Start from here</h2>
+          <div className="mt-4 grid gap-2">
+            <Link
+              to="/teach"
+              className="group flex min-h-[4.5rem] items-center gap-3 rounded-xl border border-paper-line bg-paper px-3.5 transition-colors hover:border-teal-line hover:bg-teal-soft"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-paper-raised text-teal-deep">
+                <MapPinIcon className="h-5 w-5" />
               </span>
-            </span>
-          </Link>
-          <Link to="/privacy" className="card group flex items-start gap-4 p-6 transition-colors hover:border-teal-line">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-soft text-teal-deep">
-              <MapPinIcon className="h-5 w-5" />
-            </span>
-            <span>
-              <span className="block font-semibold text-ink">Private by design</span>
-              <span className="mt-1 block text-sm leading-relaxed text-ink-muted">
-                No account, no camera, no uploads. You can inspect or delete every memory at any
-                time.
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-ink">Teach a place</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">
+                  Name a room, table or drawer.
+                </span>
               </span>
-            </span>
+              <ArrowRightIcon className="h-4 w-4 shrink-0 text-ink-faint group-hover:text-teal-deep" />
+            </Link>
+            <Link
+              to="/command"
+              className="group flex min-h-[4.5rem] items-center gap-3 rounded-xl border border-paper-line bg-paper px-3.5 transition-colors hover:border-teal-line hover:bg-teal-soft"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-paper-raised text-ink-soft">
+                <CommandIcon className="h-5 w-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-ink">Use the command box</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-ink-muted">
+                  Type, or use local voice.
+                </span>
+              </span>
+              <ArrowRightIcon className="h-4 w-4 shrink-0 text-ink-faint group-hover:text-teal-deep" />
+            </Link>
+          </div>
+          <Link
+            to="/privacy"
+            className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-ink-muted hover:text-teal-deep"
+          >
+            <ShieldIcon className="h-4 w-4 text-teal" />
+            What stays private
           </Link>
         </div>
       </section>

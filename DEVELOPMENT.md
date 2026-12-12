@@ -112,6 +112,16 @@ Keyboard use was exercised through the acceptance script’s form and button int
 
 A separate responsive check loaded all seven main routes at 320, 390, 768 and 1280 px and found no horizontal overflow.
 
+## Redesign verification
+
+The porcelain/cobalt redesign was verified against the existing checkpoint without changing the IndexedDB schema, clean-URL boundary, deterministic engine, camera lifecycle or loopback voice path. The 900 px breakpoint switches from the four-tab mobile shell to the full horizontal desktop header; no bottom bar is rendered on desktop. At 320 and 390 px the clickable top-left wordmark, labelled Search shortcut and all four safe-area tabs remained visible, and the real Remember and Recall actions stayed above the bottom bar in the initial 390 × 844 viewport.
+
+The new `scripts/responsive-acceptance.mjs` passed **60 of 60** checks across 320 × 700, 390 × 844, 768 × 1024, 900 × 800 and 1440 × 900. It verified zero horizontal overflow at every width, seven desktop routes, the absence of the desktop bottom bar, first-viewport actions, 44 px header and tab targets, wordmark/Search/tab navigation, skip-link and wordmark focus order, a visible 3 px cobalt focus outline, reduced-motion transitions, the editorial headline and image, the wide workspace, and the dark camera surround with separate Stop, Shutter, Use, Retake and Cancel controls. Camera evidence again used Chromium's synthetic device, not a physical sensor.
+
+All regression suites were rerun after the redesign: **52/52** main browser checks, **15/15** voice checks, **70/70** Vitest checks in 8 files, **10/10** Python decoder/endpoint checks and **45/45** production audit checks. The production audit used the Python loopback server serving `dist/` on port 8080 and recorded only same-origin GETs, no request bodies, no WebSockets, no external scripts/styles/fonts and clean URLs. The only marker-bearing document GETs remained the two documented legacy URLs that necessarily reach the host before JavaScript runs.
+
+The bundled hero is an original generated photograph saved as `public/images/study-table.webp` (1600 × 1200, WebP) and served locally; it is captioned in the UI as an illustrative example, not a saved memory or camera view. Redesign screenshots are stored in `screenshots/redesign-320.png`, `redesign-390.png`, `redesign-tablet.png`, `redesign-900.png`, `redesign-desktop.png`, `redesign-camera-390.png` and `redesign-camera-review-390.png`.
+
 ## Limitations
 
 - **Single browser only.** There is no sync, account or server backup. Memories do not transfer between browsers or devices.

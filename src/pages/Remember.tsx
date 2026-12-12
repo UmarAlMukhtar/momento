@@ -190,22 +190,6 @@ export function Remember() {
           ) : null}
 
           <Field
-            label="Other names for it"
-            htmlFor="remember-aliases"
-            optional
-            hint="Separate with commas. Recall will understand these too."
-          >
-            <input
-              id="remember-aliases"
-              className="input"
-              value={aliases}
-              onChange={(event) => setAliases(event.target.value)}
-              placeholder="e.g. house keys, car keys"
-              autoComplete="off"
-            />
-          </Field>
-
-          <Field
             label="Where is it?"
             htmlFor="remember-location"
             hint={
@@ -221,6 +205,12 @@ export function Remember() {
               includeNone="Choose a place…"
             />
           </Field>
+
+          <PhotoContextField
+            value={photo}
+            onChange={setPhoto}
+            onActiveChange={setCameraActive}
+          />
 
           <Field
             label="Any detail that helps"
@@ -238,11 +228,21 @@ export function Remember() {
             />
           </Field>
 
-          <PhotoContextField
-            value={photo}
-            onChange={setPhoto}
-            onActiveChange={setCameraActive}
-          />
+          <Field
+            label="Other names for it"
+            htmlFor="remember-aliases"
+            optional
+            hint="Separate with commas. Recall will understand these too."
+          >
+            <input
+              id="remember-aliases"
+              className="input"
+              value={aliases}
+              onChange={(event) => setAliases(event.target.value)}
+              placeholder="e.g. house keys, car keys"
+              autoComplete="off"
+            />
+          </Field>
 
           <button type="submit" className="btn-primary w-full" disabled={cameraActive}>
             Review placement
@@ -255,7 +255,7 @@ export function Remember() {
         </form>
       </div>
 
-      <aside aria-label="How remembering works" className="lg:pt-24">
+      <aside aria-label="How remembering works" className="lg:pt-24 wide:pt-6">
         <div className="card p-6">
           <p className="eyebrow">How this works</p>
           <ol className="mt-4 space-y-4">
