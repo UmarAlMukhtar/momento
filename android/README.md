@@ -7,7 +7,7 @@ The Android app uses native Java views, Camera2 for optional stills, and SQLite 
 | Requirement | Value |
 | --- | --- |
 | Application ID | `com.memento.local` |
-| Version | `2.0.2` (version code 6) |
+| Version | `2.0.3` (version code 7) |
 | Minimum Android | Android 8.0 (API 26) |
 | Compile and target SDK | API 34 |
 | APK architecture | ARM64 (`arm64-v8a`) |
@@ -41,7 +41,7 @@ Keep **Nova** or choose a wake name during setup. Allow the microphone for voice
 2. Say “Hey Nova” again. Point at the chair and say “Keys here.” If Nova recognizes the view, it suggests the chair and asks you to confirm. If the view is unclear, Nova asks which place you mean. Say “yes” to a correct suggestion, name the place if asked, or say “no” or “I don't know” to cancel. You can also select a place manually or say “I left my keys on my chair.” Say “OK, bye Nova” to close.
 3. Say “Hey Nova” and wait for the viewfinder. Ask “Where are my keys?” Check the saved place and local time. Tap the answer to see the full record. Say “OK, bye Nova.”
 
-To match a place saved in an earlier version, teach it by name once with the camera on. Existing names and placements stay as saved.
+To teach a second angle, point the camera at the same place from a different position, repeat its name, and wait for “Visual cue saved.” Nova keeps up to three views from the latest framing plus one previous view when it’s distinct. Visual cues saved in 2.0.2 still work. For a place without a visual cue, teach it once with the camera on.
 
 Tap the amber globe to start or stop listening, the keyboard icon to type, or the camera icon to capture a photo for review. Tap the current place to change it or **×** to close the session. Use the upper-right menu to turn off the camera or mute and unmute replies. Spoken replies use the phone's media volume and require an installed offline English text-to-speech voice.
 
