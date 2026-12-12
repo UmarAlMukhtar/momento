@@ -45,6 +45,7 @@ import com.memento.local.dialogue.DialogueEngine;
 import com.memento.local.vision.PlaceVision;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -920,10 +921,7 @@ public final class AssistantActivity extends Activity {
             long started = SystemClock.elapsedRealtime();
             String suggestion = null;
             try {
-                float[] current = vision().embed(frame);
-                if (current != null) {
-                    suggestion = PlaceVision.suggest(current, repository.loadPlaceSignatures());
-                }
+                suggestion = vision().suggestFromFrame(frame, repository.loadPlaceSignatures());
             } catch (RuntimeException unavailable) {
                 // Safe fallback is a place question.
             } finally {
@@ -1018,14 +1016,16 @@ public final class AssistantActivity extends Activity {
         visionExecutor.execute(() -> {
             long started = SystemClock.elapsedRealtime();
             boolean saved = false;
+            float[] signature = null;
             try {
-                float[] signature = vision().embed(frame);
+                signature = vision().embedEnrollment(frame);
                 if (signature != null) {
-                    saved = repository.savePlaceSignature(placeId, signature);
+                    saved = repository.savePlaceEnrollment(placeId, signature);
                 }
             } catch (RuntimeException unavailable) {
                 // The explicitly taught name remains usable without a visual cue.
             } finally {
+                if (signature != null) Arrays.fill(signature, 0f);
                 frame.recycle();
             }
             Log.i("MementoVision", "teach_ms=" + (SystemClock.elapsedRealtime() - started) + " saved=" + saved);

@@ -83,6 +83,48 @@ public final class SqliteMemoryRepository implements MemoryStore {
         }
     }
 
+    /**
+     * Stores current center-first views and preserves one distinct prior primary view.
+     * The existing SQLite v2 BLOB can hold four same-model vectors.
+     */
+    public synchronized boolean savePlaceEnrollment(String locationId, float[] current) {
+        final int vectorSize = 1024;
+        if (locationId == null || locationId.isEmpty() || current == null
+                || current.length < vectorSize || current.length % vectorSize != 0
+                || current.length > 3 * vectorSize) return false;
+
+        float[] prior = null;
+        float[] toSave = current;
+        SQLiteDatabase db = dbHelper.getReadableDatabase();
+        try (Cursor row = db.query(MemoryDbHelper.TABLE_PLACE_SIGNATURES,
+                new String[]{"signature"}, "location_id=?", new String[]{locationId},
+                null, null, null, "1")) {
+            if (row.moveToFirst()) prior = decodePlaceSignature(row.getBlob(0));
+        }
+        try {
+            if (prior != null && prior.length >= vectorSize && prior.length % vectorSize == 0) {
+                boolean distinct = true;
+                for (int offset = 0; offset < current.length && distinct; offset += vectorSize) {
+                    distinct = false;
+                    for (int i = 0; i < vectorSize; ++i) {
+                        if (current[offset + i] != prior[i]) {
+                            distinct = true;
+                            break;
+                        }
+                    }
+                }
+                if (distinct) {
+                    toSave = java.util.Arrays.copyOf(current, current.length + vectorSize);
+                    System.arraycopy(prior, 0, toSave, current.length, vectorSize);
+                }
+            }
+            return savePlaceSignature(locationId, toSave);
+        } finally {
+            if (prior != null) java.util.Arrays.fill(prior, 0f);
+            if (toSave != current) java.util.Arrays.fill(toSave, 0f);
+        }
+    }
+
     /** Reads fresh copies of the valid local signatures. */
     public synchronized Map<String, float[]> loadPlaceSignatures() {
         Map<String, float[]> signatures = new HashMap<>();

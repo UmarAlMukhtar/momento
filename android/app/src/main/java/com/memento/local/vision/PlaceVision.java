@@ -25,8 +25,9 @@ public final class PlaceVision implements AutoCloseable {
     private static final int FEATURE_COUNT = 1024;
     // The model's embedded metadata specifies float RGB values in [0, 1].
     private static final float CHANNEL_SCALE = 1f / 255f;
-    private static final double MIN_SIMILARITY = 0.82;
-    private static final double MIN_LEAD = 0.075;
+    private static final double SINGLE_PLACE_SIMILARITY = 0.82;
+    private static final double MULTI_PLACE_SIMILARITY = 0.68;
+    private static final double MIN_LEAD = 0.10;
     private static final int MAX_FEATURES = 4096;
 
     private final Context context;
@@ -44,19 +45,90 @@ public final class PlaceVision implements AutoCloseable {
      * The caller retains ownership of the supplied bitmap.
      */
     public synchronized float[] embed(Bitmap image) {
-        if (closed || image == null || image.isRecycled()
-                || Math.min(image.getWidth(), image.getHeight()) < 48) return null;
+        if (!canRead(image)) return null;
+        return embedCrop(image, cropBounds(image.getWidth(), image.getHeight(), 50));
+    }
 
+    /** Compares up to three distinct crops. The calling worker owns and recycles the frame. */
+    public synchronized String suggestFromFrame(Bitmap image, Map<String, float[]> known) {
+        if (!canRead(image) || known == null || known.isEmpty()) return null;
+
+        float[][] crops = embedLiveCrops(image);
+        try {
+            return suggestFromEmbeddings(crops, known);
+        } finally {
+            clearEmbeddings(crops);
+        }
+    }
+
+    /** Returns up to three center-first vectors after an explicit teach action. */
+    public synchronized float[] embedEnrollment(Bitmap image) {
+        if (!canRead(image)) return null;
+        float[][] crops = embedLiveCrops(image);
+        try {
+            float[][] unique = new float[crops.length][];
+            int count = 0;
+            for (float[] crop : crops) {
+                if (crop == null) continue;
+                boolean duplicate = false;
+                for (int i = 0; i < count; ++i) {
+                    if (Arrays.equals(unique[i], crop)) duplicate = true;
+                }
+                if (!duplicate) unique[count++] = crop;
+            }
+            if (count == 0) return null;
+            float[] packed = new float[count * FEATURE_COUNT];
+            for (int i = 0; i < count; ++i) {
+                System.arraycopy(unique[i], 0, packed, i * FEATURE_COUNT, FEATURE_COUNT);
+            }
+            return packed;
+        } finally {
+            clearEmbeddings(crops);
+        }
+    }
+
+    private float[][] embedLiveCrops(Bitmap image) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        Rect center = cropBounds(width, height, 50);
+        Rect before = cropBounds(width, height, 20);
+        Rect after = cropBounds(width, height, 80);
+        float[][] crops = new float[3][];
+        crops[0] = embedCrop(image, center);
+        if (initializationAttempted && interpreter == null) return crops;
+        if (!before.equals(center)) crops[1] = embedCrop(image, before);
+        if (initializationAttempted && interpreter == null) return crops;
+        if (!after.equals(center) && !after.equals(before)) crops[2] = embedCrop(image, after);
+        return crops;
+    }
+
+    private static void clearEmbeddings(float[][] crops) {
+        for (float[] crop : crops) if (crop != null) Arrays.fill(crop, 0f);
+    }
+
+    private boolean canRead(Bitmap image) {
+        return !closed && image != null && !image.isRecycled()
+                && Math.min(image.getWidth(), image.getHeight()) >= 48;
+    }
+
+    private static Rect cropBounds(int width, int height, int percent) {
+        int edge = Math.min(width, height);
+        int left = cropOffset(width - edge, percent);
+        int top = cropOffset(height - edge, percent);
+        return new Rect(left, top, left + edge, top + edge);
+    }
+
+    static int cropOffset(int available, int percent) {
+        return (int) (available * (long) percent / 100);
+    }
+
+    private float[] embedCrop(Bitmap image, Rect crop) {
         Bitmap resized = null;
         int[] pixels = null;
         ByteBuffer input = null;
         ByteBuffer output = null;
         try {
             resized = Bitmap.createBitmap(IMAGE_EDGE, IMAGE_EDGE, Bitmap.Config.ARGB_8888);
-            int cropSize = Math.min(image.getWidth(), image.getHeight());
-            int left = (image.getWidth() - cropSize) / 2;
-            int top = (image.getHeight() - cropSize) / 2;
-            Rect crop = new Rect(left, top, left + cropSize, top + cropSize);
             Rect target = new Rect(0, 0, IMAGE_EDGE, IMAGE_EDGE);
             new Canvas(resized).drawBitmap(image, crop, target, new Paint(Paint.FILTER_BITMAP_FLAG));
             pixels = new int[IMAGE_PIXELS];
@@ -138,23 +210,35 @@ public final class PlaceVision implements AutoCloseable {
 
     /** Returns one location ID to ask about, or null if the evidence is ambiguous. */
     public static String suggest(float[] current, Map<String, float[]> known) {
-        double currentNorm = norm(current);
-        if (currentNorm <= 0.0 || known == null || known.isEmpty()) return null;
+        return suggestFromEmbeddings(new float[][] {current}, known);
+    }
+
+    /** Scores each distinct place by its best crop so crops never compete with each other. */
+    static String suggestFromEmbeddings(float[][] crops, Map<String, float[]> known) {
+        if (crops == null || crops.length == 0 || crops.length > 3
+                || known == null || known.isEmpty()) return null;
+        double[] cropNorms = new double[crops.length];
+        int expectedLength = 0;
+        for (int i = 0; i < crops.length; ++i) {
+            cropNorms[i] = norm(crops[i]);
+            if (cropNorms[i] > 0.0 && expectedLength == 0) expectedLength = crops[i].length;
+        }
+        if (expectedLength == 0) return null;
+
         double best = -1.0;
         double runnerUp = -1.0;
         String bestId = null;
+        int validPlaces = 0;
         for (Map.Entry<String, float[]> entry : known.entrySet()) {
             float[] candidate = entry.getValue();
             String id = entry.getKey();
             if (id == null || id.trim().isEmpty() || candidate == null
-                    || candidate.length != current.length) continue;
-            double candidateNorm = norm(candidate);
-            if (candidateNorm <= 0.0) continue;
-            double dot = 0.0;
-            for (int i = 0; i < current.length; ++i) {
-                dot += (double) current[i] * candidate[i];
-            }
-            double similarity = dot / (currentNorm * candidateNorm);
+                    || candidate.length == 0 || candidate.length > MAX_FEATURES
+                    || candidate.length % expectedLength != 0
+                    || candidate.length / expectedLength > 4) continue;
+            double similarity = scorePlace(candidate, expectedLength, crops, cropNorms);
+            if (!Double.isFinite(similarity)) continue;
+            validPlaces++;
             if (similarity > best) {
                 runnerUp = best;
                 best = similarity;
@@ -163,8 +247,33 @@ public final class PlaceVision implements AutoCloseable {
                 runnerUp = similarity;
             }
         }
-        return best >= MIN_SIMILARITY && best - runnerUp >= MIN_LEAD ? bestId : null;
+        double minimum = validPlaces == 1 ? SINGLE_PLACE_SIMILARITY : MULTI_PLACE_SIMILARITY;
+        return best >= minimum && (validPlaces == 1 || best - runnerUp >= MIN_LEAD)
+                ? bestId : null;
     }
+
+    private static double scorePlace(float[] packed, int length, float[][] crops, double[] cropNorms) {
+        double best = -1.0;
+        for (int offset = 0; offset < packed.length; offset += length) {
+            double squared = 0.0;
+            for (int i = 0; i < length; ++i) {
+                float value = packed[offset + i];
+                if (!Float.isFinite(value)) return Double.NaN;
+                squared += (double) value * value;
+            }
+            if (squared <= 0.0) return Double.NaN;
+            double storedNorm = Math.sqrt(squared);
+            for (int index = 0; index < crops.length; ++index) {
+                float[] crop = crops[index];
+                if (cropNorms[index] <= 0.0 || crop.length != length) continue;
+                double dot = 0.0;
+                for (int i = 0; i < length; ++i) dot += (double) crop[i] * packed[offset + i];
+                best = Math.max(best, dot / (cropNorms[index] * storedNorm));
+            }
+        }
+        return best;
+    }
+
 
     private static double norm(float[] values) {
         if (values == null || values.length == 0 || values.length > MAX_FEATURES) return 0.0;
