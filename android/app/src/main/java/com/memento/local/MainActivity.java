@@ -424,9 +424,14 @@ public final class MainActivity extends Activity {
                 roleHeld = rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)
                         && rm.isRoleHeld(RoleManager.ROLE_ASSISTANT);
             }
-            assistantRoleText.setText(roleHeld
-                    ? "Memento is your Android assistant. Enable hands-free wake to open it from Home or other apps."
-                    : "Optional: Choose Memento as your Android assistant and enable hands-free wake to open it from Home or other apps. Without assistant selection, hands-free wake uses a notification.");
+            String hint = "To open from Home or another app, choose Memento as your Android assistant"
+                    + " and turn on hands-free wake. Otherwise, tap the notification.";
+            if (roleHeld) {
+                hint = MementoWakeService.isServiceRunning()
+                        ? "Memento is your Android assistant and hands-free wake is on."
+                        : "Memento is your Android assistant. Turn on hands-free wake to open it from Home or another app.";
+            }
+            assistantRoleText.setText(hint);
         }
         if (persistentWakeText != null) {
             persistentWakeText.setText(MementoWakeService.isServiceRunning()
@@ -532,21 +537,6 @@ public final class MainActivity extends Activity {
     }
 
     private void launchAssistantRoleChooser() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            RoleManager rm = getSystemService(RoleManager.class);
-            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
-                if (rm.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
-                    AppNotice.show(this, "Memento is already your Android assistant.", Toast.LENGTH_SHORT);
-                    return;
-                }
-                try {
-                    startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT), ASSISTANT_ROLE_REQUEST);
-                    return;
-                } catch (RuntimeException ignored) {
-                    // Fall through to settings on devices without the role request screen.
-                }
-            }
-        }
         try {
             startActivityForResult(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), ASSISTANT_ROLE_REQUEST);
             return;
@@ -557,7 +547,7 @@ public final class MainActivity extends Activity {
             startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
             return;
         } catch (RuntimeException unavailable) {
-            // The device does not expose the role or Default Apps settings.
+            // The device does not expose either settings screen.
         }
         AppNotice.show(this, "Android Assistant settings are unavailable on this device.", Toast.LENGTH_SHORT);
     }
