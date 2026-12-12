@@ -53,8 +53,9 @@ A privacy-first spatial memory assistant that helps people — particularly neur
 ## Privacy requirements
 - Store personal memory data exclusively in the user’s browser (IndexedDB).
 - No telemetry, analytics or external AI requests.
-- Camera access is optional and starts only after a deliberate user tap; no continuous camera or microphone access. Microphone access remains out of scope.
+- Camera and microphone access are optional and start only after a deliberate user tap; no continuous camera or always-listening mode. Voice recording is capped at 15 seconds and stops all tracks on stop, timeout, cancel, error, tab hide, navigation or unmount.
 - At most one bounded JPEG/WebP still (640 px maximum dimension, 96 KB maximum decoded size) may be stored locally inside a confirmed placement. Photos are never uploaded or analyzed; cancelling leaves no image.
+- Voice audio is sent only to an optional same-origin loopback runner on the user's computer, processed in memory with a local faster-whisper model directory, and discarded. No cloud speech, browser Web Speech service, telemetry, audio logging, transcript logging or model-weight download is permitted. Transcripts are editable input and never auto-run or auto-save.
 - Do not claim encryption or complete security.
 - Explain that clearing browser data may remove memories.
 - Provide genuine deletion (individual and clear-all).
@@ -75,7 +76,7 @@ A privacy-first spatial memory assistant that helps people — particularly neur
 - React, TypeScript, Tailwind CSS, IndexedDB.
 - Memory engine independent of the presentation layer.
 - Deterministic engine remains functional without any AI component.
-- Use getUserMedia only for the opt-in, bounded photo-context still. Prepare clean integration points for Ollama + Qwen3-VL, Whisper, text-to-speech, object identification and live guidance without implementing them.
+- Use getUserMedia only for the opt-in, bounded photo-context still and the opt-in, bounded voice recording. Prepare clean integration points for Ollama + Qwen3-VL, text-to-speech, object identification and live guidance without implementing them. Keep the deterministic parser and typed commands fully usable without any local runner.
 
 ## Acceptance tests (must run on persisted data)
 1. Register Bedroom.
@@ -92,4 +93,4 @@ A privacy-first spatial memory assistant that helps people — particularly neur
 12. Inspect network requests to verify no personal memory data is transmitted.
 
 ## Out of scope for Phase 1
-Cognitive bookmarks, departure checklists, continuous surveillance, vector databases, 3D mapping, complex spatial graphs, any AI/vision/speech implementation, automatic object recognition and live present-day verification.
+Cognitive bookmarks, departure checklists, continuous surveillance, vector databases, 3D mapping, complex spatial graphs, cloud AI, autonomous voice commands, always-listening capture, automatic object recognition and live present-day verification.

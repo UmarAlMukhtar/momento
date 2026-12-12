@@ -4,7 +4,9 @@ import { InlineMessage } from "../components/EmptyState";
 import { Field, PageHeader } from "../components/Fields";
 import { CommandIcon } from "../components/Icons";
 import { LocationSelect } from "../components/LocationSelect";
+import { PhotoContextField } from "../components/PhotoContextField";
 import { RecallAnswer } from "../components/RecallAnswer";
+import { VoiceCommandField } from "../components/VoiceCommandField";
 import { locationPath } from "../engine/locations";
 import { parseCommand, COMMAND_EXAMPLES } from "../engine/parser";
 import type {
@@ -389,6 +391,12 @@ export function Command() {
     await startRememberReview(entry.id, entry.input, object.name, location, object.id);
   }
 
+  function acceptTranscript(text: string) {
+    // The transcript is editable input, never an autonomous command.
+    setInput(text);
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     void runCommand(input);
@@ -401,7 +409,7 @@ export function Command() {
         backLabel="Home"
         eyebrow="Command box"
         title="Say it in a sentence"
-        description="A deterministic, offline parser — no AI. Every action can also be completed with the forms, and saving or deleting always asks for confirmation."
+        description="The parser is deterministic and offline. Voice is optional and local: it only turns your speech into editable text. Every action can also be completed with the forms, and saving or deleting always asks for confirmation."
       />
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-10">
@@ -425,6 +433,7 @@ export function Command() {
                 {busy ? "Working…" : "Run"}
               </button>
             </div>
+            <VoiceCommandField onTranscript={acceptTranscript} disabled={busy} />
             <div className="mt-3 flex flex-wrap gap-2">
               {COMMAND_EXAMPLES.map((example) => (
                 <button
@@ -487,6 +496,15 @@ export function Command() {
                       kind: "message",
                       tone: "info",
                       title: message,
+                    })
+                  }
+                  onPhotoChange={(photo) =>
+                    updateEntry(entry.id, {
+                      ...(entry as Extract<Entry, { kind: "remember-review" }>),
+                      draft: {
+                        ...(entry as Extract<Entry, { kind: "remember-review" }>).draft,
+                        photo: photo ?? undefined,
+                      },
                     })
                   }
                   onPickLocation={(location) =>
@@ -565,6 +583,7 @@ function CommandEntry({
   onConfirmRemember,
   onConfirmForget,
   onCancel,
+  onPhotoChange,
   onPickLocation,
   onPickCandidate,
   onAsk,
@@ -575,6 +594,7 @@ function CommandEntry({
   onConfirmRemember: () => void;
   onConfirmForget: () => void;
   onCancel: (message: string) => void;
+  onPhotoChange: (photo: import("../engine/types").PhotoContext | null) => void;
   onPickLocation: (location: Location) => void;
   onPickCandidate: (candidate: RecallCandidate) => void;
   onAsk: (text: string) => void;
@@ -612,6 +632,7 @@ function CommandEntry({
                 <dd className="text-right text-ink-soft">{formatAbsolute(new Date().toISOString())}</dd>
               </div>
             </dl>
+            <PhotoContextField value={entry.draft.photo ?? null} onChange={onPhotoChange} />
             <p className="mt-2 text-xs text-ink-faint">Nothing has been saved yet.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" className="btn-primary min-h-11 text-sm" onClick={onConfirmRemember} disabled={busy}>

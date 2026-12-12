@@ -11,7 +11,9 @@
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "node scripts/acceptance.mjs"
+    "test:e2e": "node scripts/acceptance.mjs",
+    "test:voice": "node scripts/voice-acceptance.mjs",
+    "test:python": "python3 -m unittest discover -s tests -v"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -52,6 +52,15 @@ export function CameraIcon(props: IconProps) {
   );
 }
 
+export function MicrophoneIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="9" y="3.5" width="6" height="10" rx="3" />
+      <path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3.5M9 20.5h6" />
+    </svg>
+  );
+}
+
 export function LibraryIcon(props: IconProps) {
   return (
     <svg {...base(props)}>

@@ -1,6 +1,6 @@
 # Memento — Development Report (Phase 1)
 
-Status: Phase 1 complete, plus an authorized opt-in photo-context increment. The application is functional, tested against a production build, and stopped before any AI vision or voice work.
+Status: Phase 1 complete, plus authorized opt-in photo-context and local-voice increments. The application is functional, tested against a production build, and stopped before any AI vision or cloud speech work.
 
 ## What is implemented
 
@@ -28,11 +28,23 @@ Searchable tabs list objects and places. Object pages show the latest placement,
 
 ### Command interface
 
-A single text box parses four intents with regular expressions and no model. It handles “This is my bedroom.”, “Remember my keys are on the study table.”, “Keys, here.”, “Where are my keys?”, “Forget my keys.” and their common variants. Placements and deletions always show an inline confirmation before committing; cancellation writes nothing. Unknown places produce a “Teach ‘garden bench’” action prefilled with the phrase and current parent, plus a form alternative. The transcript is session-only and is not persisted.
+A single text box parses four intents with regular expressions and no model. It handles “This is my bedroom.”, “Remember my keys are on the study table.”, “Keys, here.”, “Where are my keys?”, “Forget my keys.” and their common variants. Placements and deletions always show an inline confirmation before committing; cancellation writes nothing. Unknown places produce a “Teach ‘garden bench’” action prefilled with the phrase and current parent, plus a form alternative. The command transcript is session-only and is not persisted.
+
+An optional **Speak a command** control records one short voice clip only after an explicit tap. The resulting text is inserted into the ordinary command box as editable input and is never run automatically. A spoken Remember command opens the same review card as typed commands, with the optional PhotoContextField; one confirmation saves the placement text and photo together. Typed commands remain the primary path and work without any local runner.
+
+### Local voice command
+
+Voice is deliberately narrow and opt-in. `VoiceCommandField` first checks `/api/voice/status` only when the page hostname is loopback (`127.0.0.1`, `localhost` or `::1`). On a hosted preview it makes no status request and explains that the local demo is required. If the runner is missing, loading or unavailable, typed commands remain usable.
+
+After **Speak a command** is tapped, the component requests audio only and records WebM/Opus with `MediaRecorder`. A visible countdown caps the clip at 15 seconds. Every track is stopped on stop, timeout, cancel, recorder error, device end, tab hide, `pagehide`, navigation and unmount. Cancel discards the blob without a request. There is no always-listening mode, no background capture and no microphone access before the tap.
+
+The blob is posted to the same-origin `/api/voice/transcribe` endpoint with a 2 MB client/server cap. The optional `local_voice_server.py` binds `127.0.0.1` only, rejects foreign Host/Origin values, requires the local request header, accepts only `audio/webm`, and caps both request bytes and decoded duration. It decodes `av.open(BytesIO(...), mode="r")`, resamples to mono 16 kHz float32 with PyAV, and passes the ndarray to faster-whisper. This avoids faster-whisper's broken direct file decoding with PyAV 19. `WhisperModel` uses `device="cpu"`, `compute_type="int8"` and `local_files_only=True` against the explicit `--model-dir`; no weights are downloaded or bundled. Audio, the decoded array and the transcript are kept in RAM for the request only. The server logs no requests, bodies or transcripts and discards the body in a `finally` block.
+
+The endpoint returns editable text. It does not save a placement, place, deletion or transcript; the existing deterministic parser, review card and confirmation still control every mutation. The transcript stays in the tab and in the session-only command entries. Recall and history show the confirmed placement with command provenance and any attached photo.
 
 ### Privacy Centre
 
-Counts of stored places, objects and placements; plain-language limits (no encryption claim, clearing browser data can erase memories, this browser only); a list of things the app does not do; a local JSON export; and a clear-all action requiring the word `DELETE`. Individual deletion is available throughout the library. It also explains that names, aliases, notes, questions and IDs never enter the address bar, and that an old bookmarked URL can reach a host before JavaScript sanitizes it. Camera text is explicit: the camera is optional, off by default, started only by a tap, captures one bounded still, and never uploads or analyzes it. The app makes no `fetch`, `XMLHttpRequest`, `WebSocket`, `sendBeacon` or geolocation calls, does not use `MediaRecorder`, and calls `getUserMedia` only for video after the opt-in tap — verified by the browser network audit and fake-camera checks.
+Counts of stored places, objects and placements; plain-language limits (no encryption claim, clearing browser data can erase memories, this browser only); a list of things the app does not do; a local JSON export; and a clear-all action requiring the word `DELETE`. Individual deletion is available throughout the library. It also explains that names, aliases, notes, questions and IDs never enter the address bar, and that an old bookmarked URL can reach a host before JavaScript sanitizes it. Camera text is explicit: the camera is optional, off by default, started only by a tap, captures one bounded still, and never uploads or analyzes it. Voice text is equally explicit: the microphone is optional, off by default, capped at 15 seconds, sent only to this computer's loopback runner, decoded and transcribed in memory, and never logged or stored. The app makes no `XMLHttpRequest`, `WebSocket`, `sendBeacon` or geolocation calls. Its only `fetch` is the same-origin voice status/transcribe call; it does not use Web Speech or a cloud speech service. `getUserMedia` is called only after the relevant camera or microphone opt-in tap — verified by the browser acceptance and production audit.
 
 ### URL privacy
 
@@ -48,7 +60,7 @@ Pages talk to a React context, which calls `MemoryEngine`. The engine validates 
 
 ## Automated tests
 
-Run with `npm test`. Last result: **7 test files, 63 tests, all passing.**
+Run with `npm test`. Last result: **8 test files, 70 tests, all passing.** The Python decoder/endpoint suite passed **10/10** with `python3 -m unittest discover -s tests -v`.
 
 | Suite | Tests | Coverage |
 | --- | --- | --- |
@@ -59,12 +71,14 @@ Run with `npm test`. Last result: **7 test files, 63 tests, all passing.**
 | `src/lib/urlPrivacy.test.ts` | 7 | Query strings, content hashes, legacy ID paths, clean detail routes, skip-link preservation |
 | `src/lib/photo.test.ts` | 7 | Bounds and byte recomputation, no upscaling, missing frame, invalid types and capture times |
 | `src/lib/camera.test.ts` | 6 | Track shutdown, video-only constraints, over-constrained retry, permission denial, honest errors |
+| `src/lib/voice.test.ts` | 7 | Loopback-only status checks, WebM/Opus support, countdown formatting, HTML/network fallbacks, bounded endpoint errors |
+| `tests/test_local_voice_server.py` | 10 | Synthetic WebM/Opus decode and duration cap, endpoint host/origin/header/size/type rejection, in-memory fake transcription, missing-model 503, static headers |
 
 TypeScript passes with strict mode, `noUnusedLocals` and `noUnusedParameters` (`npm run typecheck`). The production build succeeds (`npm run build`).
 
 ## Browser acceptance results
 
-The script `scripts/acceptance.mjs` runs the production build in headless Chromium with a fresh browser profile and a 390 × 844 viewport. Last result: **52 of 52 checks passed**, including camera checks C1–C14.
+The script `scripts/acceptance.mjs` runs the production build in headless Chromium with a fresh browser profile and a 390 × 844 viewport. Last result: **52 of 52 checks passed**, including camera checks C1–C14. `scripts/voice-acceptance.mjs` separately passed **15 of 15** voice checks.
 
 | Brief step | Result | Evidence from the run |
 | --- | --- | --- |
@@ -86,7 +100,7 @@ URL-privacy regressions use the unique markers `ZirconHarbor` (object), `cobaltl
 
 Additional command-interface checks in the same run: teaching “This is my reading nook.” under Bedroom, confirming “Remember my glasses are on the study table.”, recalling it with “Recorded through the command box”, and asking for a missing place (“garden bench”) instead of guessing.
 
-Camera acceptance uses Chromium’s `--use-fake-device-for-media-stream` and `--use-fake-ui-for-media-stream` flags. Those are synthetic sensor and permission fixtures: they verify the app’s lifecycle and storage logic, not image quality or behavior on a physical camera. A real-camera benchmark is left to the user’s own machine. The same distinction applies to the separate production audit, which passed **43 of 43 checks** with the fake camera: one opt-in `getUserMedia`, all tracks stopped, a bounded photo persisted and deleted, no uploads, no external requests, no WebSockets, no request bodies and clean URLs.
+Voice acceptance uses the same fake media flags and a mocked same-origin transcription endpoint. It verifies the opt-in lifecycle, editable non-autonomous transcript, 15-second auto-stop, track shutdown, cancel-without-request, spoken placement plus photo with one confirmation, denied microphone fallback and missing-runner fallback. The mocked endpoint is not real speech recognition. A separate browser integration run used the real Python HTTP endpoint with a fake transcriber and Chromium's synthetic microphone: the WebM/Opus body was decoded by PyAV and returned editable text. No local model weights were available in this sandbox, so actual faster-whisper inference was not run here; the user can run it with their existing model directory. The production audit against the Python server passed **45 of 45 checks**: camera, bounded photo, static/no-runner fallback, typed fallback, same-origin requests, no third-party assets, no WebSockets, no request bodies and clean URLs. Camera and microphone evidence is synthetic, not physical-sensor evidence.
 
 The network audit uses the production build, so no Vite HMR socket is present. All requests were for the HTML document, the bundled JS/CSS and the favicon from the app’s own origin.
 
@@ -109,6 +123,7 @@ A separate responsive check loaded all seven main routes at 320, 390, 768 and 12
 - **Location deletion is cascading.** Deleting a place removes descendant places and all placements recorded in them. Objects remain, but their histories lose those entries.
 - **No undo.** Deletions are immediate after confirmation. There is no recycle bin.
 - **Photos are optional, unencrypted and not evidence.** A stored still is a user-chosen JPEG at most 640 px and 96 KB, kept inside its placement. It is not encrypted, not proof of an object’s identity, not object recognition and not a present-day view. It is removed when its placement, object, location or all data is deleted.
+- **Voice needs the local runner and a local model.** Hosted previews and static-only serving keep typed commands but cannot transcribe. The runner is Python 3.12 with faster-whisper 1.2.1, CTranslate2 4.9.2, PyAV 19.1 and NumPy; it binds loopback only and loads weights from an explicit existing directory with no download. Recognition is English-only and limited to 15 seconds. The transcript can be wrong or hallucinate words; it is editable and never auto-run. Real microphone quality and real Whisper accuracy were not benchmarked in this sandbox.
 - **Old bookmarks can reach the host first.** A URL saved by an earlier build may contain a query or ID. The browser sends that document request before JavaScript can replace the address, so a host or proxy may log it. The app removes the value before reading it and never displays it; removing old bookmarks or running the standalone build locally avoids the exposure.
 
 ## Phase 2 integration points
@@ -117,18 +132,19 @@ The intended Phase 2 work is local and optional; the deterministic engine remain
 
 1. **Camera capture (`getUserMedia`).** The opt-in photo-context capture is implemented for one bounded still. Continuous preview, video recording and model-fed frames remain future work; any future use must keep capture off by default and stop tracks when it ends.
 2. **Local vision-language inference (Ollama + Qwen3-VL).** An adapter would take the local frame and a prompt and return a proposed place or object name, location and confidence. It would not write to storage.
-3. **Whisper speech recognition.** A local transcription adapter would turn a spoken command into text and feed the existing deterministic parser first, using AI only for phrases the parser cannot handle.
+3. **Local Whisper speech recognition.** The opt-in command recorder and loopback faster-whisper adapter are implemented. Future work could add language selection, longer bounded clips, a model download/setup UI and richer transcript correction, while keeping the deterministic parser as the first path.
 4. **Text-to-speech.** A local TTS adapter would read recall answers aloud, with a visible transcript and mute control.
 5. **Visual object identification and live guidance.** Object bounding boxes and guidance prompts could be displayed over the camera view, but placement confirmation would remain human-controlled.
-6. **Photographic evidence.** If added, images would be stored as IndexedDB blobs with explicit size limits, a delete control and a clear statement that they are unencrypted and local.
+6. **Photographic evidence.** The optional bounded JPEG context is implemented inside each placement with a delete path and explicit unencrypted/local language. A future version could add export/import for photos and richer evidence controls, but it must not imply recognition or present-day verification.
 
 The integration contract is `LocationDraft` and `RememberDraft`: an adapter proposes, the review form displays, and only an explicit user confirmation calls `MemoryEngine.remember()`. Recall itself needs no AI at all.
 
 ## Key implementation decisions
 
-- **No server or database** was configured, because the brief forbids storing personal memories on hosting infrastructure. A static build is both simpler and stronger for the privacy claim.
+- **No remote server or database** was configured, because the brief forbids storing personal memories on hosting infrastructure. The optional Python process is loopback-only, serves the static build, and never stores memories; IndexedDB remains the source of truth.
 - **A single JSON record in IndexedDB** keeps writes atomic and snapshots cheap for a personal memory library, rather than spreading objects across many stores.
 - **Native `<dialog>`** provides reliable focus management and Escape behaviour with less custom code.
 - **A single bounded still, not a stream.** Photo context stores one canvas-encoded JPEG inside the placement record, which makes deletion atomic and keeps the privacy claim simple. No blob store or orphan sweep is needed.
 - **System fonts only** avoid external font requests, keeping the network audit clean and the app usable offline.
-- **The command transcript is not persisted**; only confirmed placements become memories. This keeps the memory library intentional rather than a log of everything typed.
+- **The command transcript is not persisted**; only confirmed placements become memories. Voice transcripts are likewise editable input, not records, and only confirmation writes a placement.
+- **Loopback voice, not cloud speech.** A same-origin local endpoint keeps audio on the machine, allows explicit size/duration bounds, and avoids handing microphone content to a browser speech service. Model weights stay in a user-supplied directory and are never bundled or downloaded by the runner.

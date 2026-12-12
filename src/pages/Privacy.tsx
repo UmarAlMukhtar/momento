@@ -214,6 +214,40 @@ export function Privacy() {
       </section>
 
       <section className="card mb-5 p-6">
+        <div className="flex items-start gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-soft text-teal-deep">
+            <ShieldIcon className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="font-display text-xl text-ink">Optional voice, processed on this computer</h2>
+            <p className="muted mt-2">
+              Voice commands are off by default and start only after you tap “Speak a command” in
+              the command box. Recording is capped at 15 seconds; there is no always-listening mode
+              and no microphone access before that tap. Every microphone track is stopped on stop,
+              timeout, cancel, error, tab hiding, navigation, or leaving the page.
+            </p>
+            <p className="muted mt-3">
+              Audio is sent only to the optional loopback runner on this same computer at
+              127.0.0.1, decoded and transcribed in memory, and discarded after the request. It is
+              not sent to a cloud speech service, not used by the browser’s Web Speech service, and
+              not logged or saved by Memento. The runner binds to loopback only, checks the local
+              Host and Origin, caps request size and audio duration, and loads a faster-whisper-base
+              model from a local directory you provide. It does not download model weights.
+            </p>
+            <p className="muted mt-3">
+              The transcript is placed in the ordinary command box as editable text. It is never
+              run or saved automatically: you review or edit it, press Run, and use the existing
+              confirmation dialog. A spoken Remember command can also include the optional photo
+              context; one confirmation saves the placement, text and photo together. If the local
+              runner or model is unavailable, or microphone permission is refused, typed commands
+              keep working. The voice runner does not store your memories; places, objects,
+              placements and photos stay in this browser’s IndexedDB.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="card mb-5 p-6">
         <h2 className="font-display text-xl text-ink">Your controls</h2>
         <div className="mt-4 space-y-4">
           <div className="flex flex-col gap-3 rounded-xl border border-paper-line bg-paper px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -262,12 +296,12 @@ export function Privacy() {
 
       <section className="rounded-xl2 border border-paper-line bg-paper-sunken/60 p-6">
         <p className="eyebrow">Looking ahead</p>
-        <h2 className="mt-2 font-display text-xl text-ink">Voice and local AI are not enabled</h2>
+        <h2 className="mt-2 font-display text-xl text-ink">Local voice is available; AI vision is not</h2>
         <p className="muted mt-2">
-          This version does not access your microphone and does not run AI. Camera access is limited
-          to the optional, tap-to-start photo context described above; there is no video recording,
-          no continuous capture and no image understanding. A future version may offer local speech
-          processing on your own device. Voice is not part of this release, and no simulated AI
+          Voice uses the optional loopback runner described above; it is not cloud speech and not a
+          browser speech service. Camera access is limited to the optional, tap-to-start photo
+          context; there is no video recording, continuous capture, object recognition or image
+          understanding. Local AI vision and cloud AI remain out of scope, and no simulated AI
           behaviour is included.
         </p>
         <Link to="/" className="btn-quiet mt-4 -ml-3">

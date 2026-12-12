@@ -16,39 +16,53 @@ A confirmed placement can optionally include one **photo context** still. The ca
 
 A deterministic **command box** understands four kinds of sentence — “This is my bedroom.”, “Remember my keys are on the study table.”, “Where are my keys?” and “Forget my keys.” — and every action also has a conventional form. Missing or ambiguous information produces a question, never a guess.
 
+The command box can also accept an explicitly started voice recording of up to 15 seconds. The transcript is editable text in the normal command box and never runs or saves itself. A spoken Remember command uses the same review card, where you can optionally attach the existing photo context, and one confirmation saves the placement.
+
 ## Privacy
 
-Memento has no backend. The project is configured with no server and no database; all memories live in this browser’s IndexedDB. There is no telemetry, analytics, external AI, microphone access or audio storage. The camera is optional and stays off until you deliberately tap **Add a photo**; it is used for one still only, never continuously, and the bounded JPEG is stored locally inside the confirmed placement. Photos are never uploaded or analyzed.
+Memento has no remote backend, account or cloud database; all memories and photos live in this browser’s IndexedDB. There is no telemetry, analytics or external AI. The camera is optional and stays off until you deliberately tap **Add a photo**; it is used for one still only, never continuously, and the bounded JPEG is stored inside the confirmed placement. Voice is optional and starts only after you tap **Speak a command**. Its short WebM/Opus recording goes only to an optional same-origin loopback runner on this computer, which decodes it in memory and transcribes it with faster-whisper from a local model directory. There is no cloud speech, Web Speech fallback, always-listening mode or audio/transcript storage. Photos and audio are never uploaded to a remote service.
 
 Two limits are stated plainly in the app: browser-local storage is **not encrypted by Memento**, and clearing browser data can erase every memory. The Privacy Centre offers a JSON download for your own records. (Importing a backup is not implemented in Phase 1.)
 
 ## Tech stack
 
-React 18, TypeScript, Tailwind CSS 3, IndexedDB, React Router and Vite. The memory engine is plain TypeScript with no React or network dependency, and Vitest covers it with unit, integration and IndexedDB persistence tests.
+React 18, TypeScript, Tailwind CSS 3, IndexedDB, React Router and Vite. The memory engine is plain TypeScript with no React or network dependency, and Vitest covers it with unit, integration and IndexedDB persistence tests. The optional voice runner is Python 3.12 with faster-whisper 1.2.1, CTranslate2 4.9.2, PyAV 19.1 and NumPy; it binds to `127.0.0.1` only.
 
 ## Run locally
 
-Requirements: Node.js 20 or newer, npm.
+Requirements: Node.js 20 or newer and npm. Typed commands, forms, camera context and the static build work without Python. Voice additionally needs Python 3.12, the packages in `requirements-voice.txt`, and an existing local faster-whisper-base model directory.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open <http://localhost:3000>. The app starts empty; begin on **Teach**.
+Open <http://localhost:3000>. The app starts empty; begin on **Teach**. On a Vite preview or hosted page, voice reports that the local runner is unavailable and typed commands remain usable.
 
 Other commands:
 
 ```bash
-npm test          # engine, parser, photo bounds, camera lifecycle and IndexedDB tests (Vitest)
+npm test          # engine, parser, photo bounds, camera/voice helpers and IndexedDB tests (Vitest)
 npm run typecheck # TypeScript project check
 npm run build     # production build into dist/
 npm run preview   # serve the production build on port 3000
 ```
 
+## Local voice runner
+
+The production app must be served by the loopback runner for voice. It serves `dist/` and the bounded endpoint on the same origin, binds only `127.0.0.1`, and does not download model weights.
+
+```bash
+python3 -m pip install -r requirements-voice.txt
+npm run build
+python3 local_voice_server.py --model-dir /path/to/faster-whisper-base --port 8080
+```
+
+Open <http://127.0.0.1:8080>. Point `--model-dir` at an existing faster-whisper-base directory containing `model.bin` and its tokenizer/config files. The runner reports model loading through `/api/voice/status`; until it is ready, the UI explains that voice is unavailable and typed commands still work. The endpoint accepts only same-origin loopback POSTs with a bounded WebM/Opus body, checks Host and Origin, decodes with `av.open(BytesIO(...))`, resamples to mono 16 kHz float32, and passes the array to `WhisperModel.transcribe` with `local_files_only=True`. Audio and transcripts are never logged or written to disk.
+
 ## Browser acceptance test
 
-`scripts/acceptance.mjs` drives the production build through all twelve acceptance steps, the command interface and the optional camera flow, using Playwright and the system Chromium. It checks persistence after reload, placement history, deletion, unknown-object responses, camera opt-in and track shutdown, and inspects every network request and console message. Camera checks use Chromium's fake media device: they are synthetic sensor evidence, not proof from a physical camera.
+`scripts/acceptance.mjs` drives the production build through all twelve acceptance steps, the command interface and the optional camera flow, using Playwright and the system Chromium. `scripts/voice-acceptance.mjs` adds the opt-in recording lifecycle, editable transcript, spoken placement with photo context, denied microphone and missing-runner fallbacks, using a mocked same-origin transcription endpoint. Both use Chromium's fake media devices: they are synthetic sensor evidence, not proof from a physical camera or microphone.
 
 ```bash
 npm run build
@@ -56,7 +70,7 @@ npx vite preview --host 127.0.0.1 --port 4173 &
 CHROME_PATH=/usr/bin/chromium BASE_URL=http://127.0.0.1:4173 npm run test:e2e
 ```
 
-`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The last run passed 52 of 52 checks against a fresh browser profile, and the separate production audit passed 43 of 43; see [DEVELOPMENT.md](DEVELOPMENT.md) for the results.
+`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The last runs passed 52 of 52 main acceptance checks and 15 of 15 voice checks against fresh browser profiles, 70 Vitest checks in 8 files, 10 Python decoder/endpoint checks, and 45 of 45 production audit checks; see [DEVELOPMENT.md](DEVELOPMENT.md) for the results and the real-versus-synthetic evidence distinction.
 
 ## Project structure
 
@@ -66,7 +80,9 @@ src/storage/    Repository interface, in-memory test double, IndexedDB implement
 src/state/      React context that loads data and exposes engine actions
 src/components/ Reusable accessible UI (dialogs, fields, location picker, photo context, recall answer)
 src/pages/      Home, Teach, Remember, Recall, Library, object/location detail, Command, Privacy
-scripts/        Browser acceptance test
+scripts/        Browser acceptance tests (main and voice)
+tests/          Python decoder and loopback endpoint tests
+local_voice_server.py  Static app + bounded local transcription endpoint
 ```
 
 ## Documentation
@@ -74,4 +90,4 @@ scripts/        Browser acceptance test
 - [architecture.md](architecture.md) — system design, data model, recall algorithm, design direction, Phase 2 integration points.
 - [requirements.md](requirements.md) — Phase 1 product requirements and constraints.
 - [DEVELOPMENT.md](DEVELOPMENT.md) — implemented functionality, test results, limitations and Phase 2 notes.
-- [PHASE2.md](PHASE2.md) — integration architecture for local Qwen3-VL vision and Whisper speech (design only).
+- [PHASE2.md](PHASE2.md) — integration architecture for local Qwen3-VL vision and further speech work (design).

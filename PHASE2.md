@@ -1,6 +1,6 @@
 # Memento Phase 2 — Local Vision and Speech Architecture
 
-Status: design only. No model code, camera access or microphone access is implemented in Phase 1. This document describes how Phase 2 adds local Qwen3-VL vision and Whisper speech without changing the memory engine's rules, its confirmation gate, or its privacy model.
+Status: design document for the remaining AI work. The optional camera still and the loopback faster-whisper voice command are now implemented in the Phase 1 app; local Qwen3-VL vision, alternative in-browser speech stacks and text-to-speech are not. This document describes how those additions would fit without changing the memory engine's rules, confirmation gate or privacy model.
 
 ## 1. Design principle: perception proposes, the human confirms
 

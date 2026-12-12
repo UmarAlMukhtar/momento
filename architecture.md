@@ -8,7 +8,7 @@ Tagline: **Remember your world. Without recording your life.**
 
 ## System shape
 
-Memento is a static, client-only React application. There is no server, no database and no managed storage in this project. Vite builds plain HTML, CSS and JavaScript; IndexedDB is the only persistence layer.
+Memento is a client-first React application with no remote backend, database or managed storage. Vite builds plain HTML, CSS and JavaScript; IndexedDB is the only persistence layer for memories and photos. An optional Python process, bound to `127.0.0.1`, can serve that static build and transcribe one explicitly started voice recording in memory. It is not a cloud service and does not store memories or audio.
 
 ```
 src/
@@ -86,7 +86,7 @@ Ambiguous or incomplete commands produce a follow-up request. Nothing is guessed
 
 ### Privacy architecture
 
-- No backend service is configured in the project (server and database both disabled).
+- No remote backend service or managed database is configured. The optional local voice runner is a loopback-only process shipped with the standalone package; it serves `dist/` and the bounded transcription endpoint.
 - No analytics, telemetry, fonts, scripts or AI endpoints are loaded; the page depends only on its own bundled assets.
 - The app never calls `getUserMedia`, `getDisplayMedia`, `MediaRecorder`, `navigator.geolocation`, `fetch`, `XMLHttpRequest`, `WebSocket` or `sendBeacon`.
 - Personal content is never written to `console`.
@@ -150,7 +150,7 @@ Memento teal — `#2F6159`.
 
 ## Phase 2 integration points
 
-The engine boundary is the integration surface. Camera capture, local vision (Ollama + Qwen3-VL), Whisper speech recognition, text-to-speech and photographic evidence can all create or consume `LocationDraft` and `RememberDraft` objects and call the same methods the forms call. A capture UI would:
+The engine boundary is the integration surface. Camera capture, the local voice transcript, future local vision (Ollama + Qwen3-VL), text-to-speech and photo context all create or consume `LocationDraft` and `RememberDraft` objects and call the same methods the forms call. The implemented capture UIs keep the same rule: an adapter proposes, the user reviews, and only confirmation writes. A future capture UI would:
 
 1. obtain an image locally (never uploaded),
 2. propose a place or object name and location,
