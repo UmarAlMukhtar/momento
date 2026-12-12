@@ -667,6 +667,9 @@ public final class MementoWakeService extends Service {
         }
 
         try {
+            if (WakeTail.canSkipDecode(slice, slicedAfterWake, wakeMatch.hasTrailingAudio)) {
+                return "";
+            }
             commandRecognizer.reset();
             int offset = 0;
             while (offset < slice.length) {
