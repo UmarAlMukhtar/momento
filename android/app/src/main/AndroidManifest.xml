@@ -71,6 +71,14 @@
 
         <!-- Public Android default Assistant VoiceInteractionService (RoleManager.ROLE_ASSISTANT). -->
         <service
+            android:name=".MementoRecognitionService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".MementoVoiceInteractionService"
             android:exported="true"
             android:label="@string/assistant_service_label"

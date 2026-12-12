@@ -66,6 +66,11 @@ public final class AssistantActivity extends Activity {
 
     private DialogueEngine.State dialogueState;
     private boolean teachOnlyMode;
+    private boolean typedOnlyMode;
+    private boolean foreground;
+    private boolean sessionInitialized;
+    private boolean handoffUtteranceHandled;
+    private String speakingId;
     private String coverLocationId; // non-null when launched strictly to capture a place cover
     private boolean cameraWanted = true;
     private boolean awaitingPermission;
@@ -100,7 +105,6 @@ public final class AssistantActivity extends Activity {
     private AudioOrbView audioOrbView;
     private Button micButton;
     private Button shutterButton;
-    private Button stopButton;
     private EditText typeInput;
     private boolean suppressTypeCancel;
     private boolean closingViaFarewell;
@@ -131,6 +135,8 @@ public final class AssistantActivity extends Activity {
         }
         String mode = getIntent().getStringExtra(AssistantPrefs.EXTRA_MODE);
         teachOnlyMode = "teach".equals(mode);
+        typedOnlyMode = "type".equals(mode);
+        cameraWanted = !typedOnlyMode;
         coverLocationId = getIntent().getStringExtra(AssistantPrefs.EXTRA_COVER_LOCATION_ID);
 
         long nowMs = System.currentTimeMillis();
@@ -192,6 +198,7 @@ public final class AssistantActivity extends Activity {
 
             @Override
             public void onTtsStart(String utteranceId) {
+                if (!utteranceId.equals(speakingId) || !foreground) return;
                 ttsSpeaking = true;
                 // Strictly suppress mic self-listening while Memento speaks.
                 stopActiveMicSilently();
@@ -200,18 +207,14 @@ public final class AssistantActivity extends Activity {
 
             @Override
             public void onTtsDone(String utteranceId) {
+                if (!utteranceId.equals(speakingId) || !foreground) return;
+                speakingId = null;
                 ttsSpeaking = false;
                 dialogueState = DialogueEngine.markTtsFinished(
                         dialogueState, System.currentTimeMillis(), DialogueEngine.DEFAULT_TTS_SETTLE_MS);
                 if (!closingViaFarewell && pendingListenAfterTts && pendingListenTurnId == dialogueState.turnId) {
                     pendingListenAfterTts = false;
-                    // Wait settle window so speaker tail never feeds into mic.
-                    mainHandler.postDelayed(() -> {
-                        if (!isFinishing() && !closingViaFarewell && !ttsSpeaking
-                                && pendingListenTurnId == dialogueState.turnId) {
-                            startListeningTurn();
-                        }
-                    }, DialogueEngine.DEFAULT_TTS_SETTLE_MS);
+                    scheduleFollowUp(dialogueState.turnId, DialogueEngine.DEFAULT_TTS_SETTLE_MS);
                 } else {
                     setStatusLabel("Ready", UiKit.READY_GREEN);
                 }
@@ -219,15 +222,29 @@ public final class AssistantActivity extends Activity {
         });
 
         buildUi();
+        if (typedOnlyMode) {
+            setStatusLabel("Typing", UiKit.INK_SOFT);
+            typeInput.requestFocus();
+            getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            return;
+        }
+    }
+
+    private void prepareSession() {
         voiceController.checkSupport((state, detail) -> runOnUiThread(() -> {
+            if (!foreground || isFinishing()) return;
             voiceController.warmModelIfNeeded();
             if (coverLocationId != null) {
                 startCameraFlow();
                 return;
             }
             String initialUtterance = getIntent().getStringExtra(AssistantPrefs.EXTRA_UTTERANCE);
-            if (initialUtterance != null && !initialUtterance.trim().isEmpty()) {
+            if (!handoffUtteranceHandled && initialUtterance != null && !initialUtterance.trim().isEmpty()) {
+                handoffUtteranceHandled = true;
+                initialVoiceStarted = true;
                 startCameraFlow();
+                voiceCaptureWakeName = dialogueState.wakeName;
                 processUtterance(initialUtterance.trim(), DialogueEngine.Source.VOICE, false);
             } else {
                 startCameraFlow();
@@ -238,6 +255,7 @@ public final class AssistantActivity extends Activity {
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(UiKit.BG);
+        root.setFocusableInTouchMode(true);
 
         // 1. Edge-to-edge native Camera2 TextureView
         viewfinder = new TextureView(this);
@@ -274,14 +292,14 @@ public final class AssistantActivity extends Activity {
 
         cameraToggleBtn = UiKit.chipButton(this, "Camera off", false);
         cameraToggleBtn.setOnClickListener(v -> toggleCamera());
-        topBar.addView(cameraToggleBtn);
+        if (!typedOnlyMode) topBar.addView(cameraToggleBtn);
 
         muteBtn = UiKit.chipButton(this, AssistantPrefs.isMuted(this) ? "Unmute" : "Mute", AssistantPrefs.isMuted(this));
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mlp.leftMargin = UiKit.dp(this, 6);
         muteBtn.setOnClickListener(v -> toggleMute());
-        topBar.addView(muteBtn, mlp);
+        if (!typedOnlyMode) topBar.addView(muteBtn, mlp);
 
         Button closeBtn = UiKit.chipButton(this, "Close", false);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
@@ -410,13 +428,15 @@ public final class AssistantActivity extends Activity {
         shutterButton = UiKit.secondaryButton(this, "Shutter");
         shutterButton.setVisibility(View.GONE);
         shutterButton.setOnClickListener(v -> {
+            pendingListenTurnId = -1;
+            pendingListenAfterTts = false;
             stopActiveMicSilently();
             cameraController.captureStill();
         });
         controlsRow.addView(shutterButton);
 
         // Pulsing mic container
-        if (coverLocationId == null) {
+        if (coverLocationId == null && !typedOnlyMode) {
             int orbSize = UiKit.dp(this, 56);
             audioOrbView = new AudioOrbView(this);
             LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(orbSize, orbSize);
@@ -428,6 +448,7 @@ public final class AssistantActivity extends Activity {
             micButton.setBackground(UiKit.rounded(UiKit.EMBER, 0, 34, this));
             micButton.setContentDescription("Start or stop offline voice input");
             micButton.setOnClickListener(v -> {
+                if (typeInput != null) typeInput.clearFocus();
                 if (micListening) {
                     voiceController.stopListening("assistant", activeVoiceGeneration);
                 } else {
@@ -439,12 +460,9 @@ public final class AssistantActivity extends Activity {
             micLp.rightMargin = UiKit.dp(this, 12);
             controlsRow.addView(micButton, micLp);
 
-            stopButton = UiKit.secondaryButton(this, "Stop");
-            stopButton.setOnClickListener(v -> stopAndAbandon());
-            controlsRow.addView(stopButton);
         }
 
-        bottomSheet.addView(controlsRow, UiKit.matchWrap(12, this));
+        if (!typedOnlyMode) bottomSheet.addView(controlsRow, UiKit.matchWrap(12, this));
 
         // Type instead fallback (manual edit IMMEDIATELY cancels active audio + invalidates generation!)
         if (coverLocationId == null) {
@@ -452,7 +470,10 @@ public final class AssistantActivity extends Activity {
             typeRow.setOrientation(LinearLayout.HORIZONTAL);
             typeRow.setGravity(Gravity.CENTER_VERTICAL);
 
-            typeInput = UiKit.input(this, "Type instead…");
+            typeInput = UiKit.input(this, typedOnlyMode ? "Type a command…" : "Type instead…");
+            typeInput.setOnFocusChangeListener((v, focused) -> {
+                if (focused) pauseVoiceForTyping();
+            });
             typeInput.addTextChangedListener(new TextWatcher() {
                 @Override
                 public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -461,16 +482,7 @@ public final class AssistantActivity extends Activity {
                 @Override
                 public void onTextChanged(CharSequence s, int start, int before, int count) {
                     if (!suppressTypeCancel && count > 0) {
-                        // Direct manual edit MUST immediately cancel audio and invalidate prior generation!
-                        if (micListening || activeVoiceGeneration > 0) {
-                            stopActiveMicSilently();
-                            setStatusLabel("Typing", UiKit.INK_SOFT);
-                        }
-                        clearLiveVoiceRow();
-                        if (ttsSpeaking) {
-                            pendingListenAfterTts = false;
-                            ttsManager.stop();
-                        }
+                        pauseVoiceForTyping();
                     }
                 }
 
@@ -636,7 +648,12 @@ public final class AssistantActivity extends Activity {
         if (initialUtterance != null && !initialUtterance.trim().isEmpty()) {
             return;
         }
-        requestMicAndListen();
+        // The wake worker releases AudioRecord during the foreground handoff.
+        mainHandler.postDelayed(() -> {
+            if (foreground && !isFinishing() && (typeInput == null || !typeInput.isFocused())) {
+                requestMicAndListen();
+            }
+        }, 180L);
     }
 
     private void requestMicAndListen() {
@@ -656,7 +673,10 @@ public final class AssistantActivity extends Activity {
     }
 
     private void startListeningTurn() {
-        if (ttsSpeaking) ttsManager.stop();
+        if (!foreground || typedOnlyMode || isFinishing() || closingViaFarewell || awaitingPermission
+                || reviewOverlay.getVisibility() == View.VISIBLE
+                || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
+        if (ttsSpeaking) return;
         voiceCaptureWakeName = dialogueState.wakeName;
         final int captureTurnId = dialogueState.turnId;
         activeVoiceGeneration = voiceController.startListening("assistant", new NativeVoiceController.SessionListener() {
@@ -752,7 +772,11 @@ public final class AssistantActivity extends Activity {
                 clearLiveVoiceRow();
                 if (micButton != null) micButton.setText("Speak");
                 setStatusLabel("Stopped", UiKit.INK_MUTED);
-                replyView.setText(detail);
+                if (dialogueState.recallResult == null
+                        && dialogueState.phase != DialogueEngine.Phase.ANSWERED
+                        && dialogueState.phase != DialogueEngine.Phase.FOLLOWUP) {
+                    replyView.setText(detail);
+                }
             }
 
             @Override
@@ -895,18 +919,43 @@ public final class AssistantActivity extends Activity {
     }
 
     private void speakReply(String text, boolean listenAfter, int turnId) {
+        if (typedOnlyMode) {
+            dialogueState = DialogueEngine.markTtsFinished(dialogueState, System.currentTimeMillis(), 0L);
+            return;
+        }
         if (AssistantPrefs.isMuted(this) || !ttsManager.isReady() || text == null || text.trim().isEmpty()) {
             dialogueState = DialogueEngine.markTtsFinished(dialogueState, System.currentTimeMillis(), 50L);
             if (listenAfter && voiceController.isReady()
                     && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                mainHandler.postDelayed(this::startListeningTurn, 200L);
+                scheduleFollowUp(turnId, 200L);
             }
             return;
         }
         pendingListenAfterTts = listenAfter;
         pendingListenTurnId = turnId;
         stopActiveMicSilently();
-        ttsManager.speak(text, UUID.randomUUID().toString());
+        speakingId = UUID.randomUUID().toString();
+        ttsSpeaking = true;
+        ttsManager.speak(text, speakingId);
+    }
+
+    private void scheduleFollowUp(int turnId, long delayMs) {
+        pendingListenTurnId = turnId;
+        mainHandler.postDelayed(() -> {
+            if (pendingListenTurnId == turnId && dialogueState.turnId == turnId) {
+                startListeningTurn();
+            }
+        }, delayMs);
+    }
+
+    private void pauseVoiceForTyping() {
+        pendingListenTurnId = -1;
+        pendingListenAfterTts = false;
+        if (micListening || activeVoiceGeneration > 0) stopActiveMicSilently();
+        if (ttsSpeaking) {
+            ttsManager.stop();
+        }
+        setStatusLabel("Typing", UiKit.INK_SOFT);
     }
 
     private void renderDialogueState() {
@@ -1091,7 +1140,6 @@ public final class AssistantActivity extends Activity {
             repository.getPhotoStore().deleteQuietly(attachedPhoto.fileName);
             attachedPhoto = null;
         }
-        notifyWakeService(MementoWakeService.ACTION_RESUME_AFTER_FOREGROUND);
         finish();
     }
 
@@ -1144,7 +1192,11 @@ public final class AssistantActivity extends Activity {
 
     @Override
     protected void onStop() {
-        if (!awaitingPermission) {
+        foreground = false;
+        pendingListenTurnId = -1;
+        speakingId = null;
+        ttsSpeaking = false;
+        if (cameraController != null && !awaitingPermission) {
             pendingListenAfterTts = false;
             stopActiveMicSilently();
             if (ttsManager != null) ttsManager.stop();
@@ -1157,7 +1209,16 @@ public final class AssistantActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        if (cameraController == null) return;
+        foreground = true;
         notifyWakeService(MementoWakeService.ACTION_PAUSE_FOR_FOREGROUND);
+        if (typedOnlyMode || awaitingPermission) return;
+        if (!sessionInitialized) {
+            sessionInitialized = true;
+            prepareSession();
+        } else if (cameraWanted && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            cameraController.start(viewfinder);
+        }
     }
 
     private void notifyWakeService(String action) {
@@ -1186,8 +1247,8 @@ public final class AssistantActivity extends Activity {
     protected void onDestroy() {
         mainHandler.removeCallbacksAndMessages(null);
         setOrbInactive();
-        cameraController.stop();
-        voiceController.release();
+        if (cameraController != null) cameraController.stop();
+        if (voiceController != null) voiceController.release();
         if (ttsManager != null) ttsManager.shutdown();
         discardReviewPhoto();
         if (attachedPhoto != null) {

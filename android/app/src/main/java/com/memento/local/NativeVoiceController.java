@@ -123,10 +123,11 @@ public final class NativeVoiceController {
     private long lastPartialEmitElapsedMs = Long.MIN_VALUE;
 
     private volatile boolean voskStopRequested;
-    private volatile boolean voskCancelRequested;
     private Thread voskWorkerThread;
+    private final Object recordingLock = new Object();
     private AudioRecord activeVoskRecord;
-    private boolean holdsModelLease;
+    private volatile boolean released;
+    private volatile boolean warmupStarted;
 
     private SessionListener activeListener;
 
@@ -137,7 +138,7 @@ public final class NativeVoiceController {
             cleanupNativeRecognizer();
             dispatchTerminalError(owner, gen, "timeout",
                     "The 15-second limit was reached. Nothing was saved; try again or type instead.");
-            resumeWakeServiceIfRunning();
+
         }
     };
 
@@ -160,13 +161,14 @@ public final class NativeVoiceController {
     /** Optional background pre-warm when foreground assistant opens and Vosk will be used. */
     public void warmModelIfNeeded() {
         if (!ENGINE_VOSK.equals(preferredEngine) || !VoskModelCache.hasAsset(appContext)) return;
-        if (VoskModelCache.isModelWarm() && holdsModelLease) return;
+        if (released || warmupStarted) return;
+        warmupStarted = true;
         new Thread(() -> {
             try {
                 VoskModelCache.acquireSharedModel(appContext, modelHolderId);
-                holdsModelLease = true;
+                if (released) VoskModelCache.releaseSharedModel(modelHolderId);
             } catch (Exception ignored) {
-                // Will surface cleanly when listening starts.
+                warmupStarted = false;
             }
         }, "memento-vosk-warm").start();
     }
@@ -255,7 +257,7 @@ public final class NativeVoiceController {
      */
     public int startListening(String owner, SessionListener listener) {
         cancelImmediatelySilently();
-        pauseWakeServiceForForeground();
+
 
         final int generation = gate.beginSession(owner);
         activeListener = listener;
@@ -265,7 +267,7 @@ public final class NativeVoiceController {
         if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             dispatchTerminalError(owner, generation, "permission",
                     "Microphone permission is not granted. Typed commands still work.");
-            resumeWakeServiceIfRunning();
+
             return generation;
         }
 
@@ -282,8 +284,6 @@ public final class NativeVoiceController {
     /** Graceful manual Stop: finalizes accumulated audio and returns recognized text. */
     public void stopListening(String owner, int generation) {
         if (!gate.isActive(owner, generation)) return;
-        mainHandler.removeCallbacks(nativeTimeoutRunnable);
-
         if (voskWorkerThread != null) {
             voskStopRequested = true;
             SessionListener l = activeListener;
@@ -299,7 +299,7 @@ public final class NativeVoiceController {
                 cleanupNativeRecognizer();
                 dispatchTerminalError(owner, generation, "recognition",
                         "On-device recognition stopped unexpectedly. Type instead or try again.");
-                resumeWakeServiceIfRunning();
+
             }
         }
     }
@@ -310,12 +310,14 @@ public final class NativeVoiceController {
      */
     public void cancelListening(String owner, int generation, boolean notifyListener) {
         boolean cancelled = gate.cancelSession(owner, generation);
+        if (!cancelled) return;
         SessionListener prevListener = activeListener;
+        activeListener = null;
         teardownEngines();
-        if (cancelled && notifyListener && prevListener != null) {
+        if (notifyListener && prevListener != null) {
             prevListener.onCancelled(generation, "Voice stopped.");
         }
-        resumeWakeServiceIfRunning();
+
     }
 
     public void cancelImmediatelySilently() {
@@ -326,10 +328,12 @@ public final class NativeVoiceController {
 
     /** Releases foreground audio AND this controller's shared Vosk model lease. */
     public void release() {
+        released = true;
         cancelImmediatelySilently();
-        if (holdsModelLease) {
-            holdsModelLease = false;
-            VoskModelCache.releaseSharedModel(modelHolderId);
+        // Model initialization may hold the shared cache lock during asset extraction.
+        if (warmupStarted) {
+            new Thread(() -> VoskModelCache.releaseSharedModel(modelHolderId),
+                    "memento-vosk-release").start();
         }
     }
 
@@ -344,22 +348,23 @@ public final class NativeVoiceController {
         nativeListenStartElapsedMs = SystemClock.elapsedRealtime();
         nativeFirstPartialElapsedMs = -1L;
 
-        speechRecognizer.setRecognitionListener(new RecognitionListener() {
+        final SpeechRecognizer recognizer = speechRecognizer;
+        recognizer.setRecognitionListener(new RecognitionListener() {
             @Override
             public void onReadyForSpeech(Bundle params) {
-                if (!gate.isActive(owner, generation)) return;
+                if (speechRecognizer != recognizer || !gate.isActive(owner, generation)) return;
                 if (activeListener != null) activeListener.onListening(generation, "Listening offline…");
             }
 
             @Override
             public void onBeginningOfSpeech() {
-                if (!gate.isActive(owner, generation)) return;
+                if (speechRecognizer != recognizer || !gate.isActive(owner, generation)) return;
                 if (activeListener != null) activeListener.onListening(generation, "Hearing your voice…");
             }
 
             @Override
             public void onRmsChanged(float rmsdB) {
-                if (!gate.isActive(owner, generation)) return;
+                if (speechRecognizer != recognizer || !gate.isActive(owner, generation)) return;
                 float level = AudioOrbView.normalizeRmsDb(rmsdB);
                 if (activeListener != null) activeListener.onAudioLevel(generation, level);
             }
@@ -370,13 +375,13 @@ public final class NativeVoiceController {
 
             @Override
             public void onEndOfSpeech() {
-                if (!gate.isActive(owner, generation)) return;
+                if (speechRecognizer != recognizer || !gate.isActive(owner, generation)) return;
                 if (activeListener != null) activeListener.onProcessing(generation, "Transcribing…");
             }
 
             @Override
             public void onError(int error) {
-                if (!gate.isActive(owner, generation)) return;
+                if (speechRecognizer != recognizer || !gate.isActive(owner, generation)) return;
                 cleanupNativeRecognizer();
                 if ((error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
                         || error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
@@ -391,12 +396,11 @@ public final class NativeVoiceController {
                         ? "No words were recognized. Try again or type instead."
                         : "On-device recognition failed. Try again or type instead.";
                 dispatchTerminalError(owner, generation, code, msg);
-                resumeWakeServiceIfRunning();
             }
 
             @Override
             public void onPartialResults(Bundle partialResults) {
-                if (!gate.isActive(owner, generation)) return;
+                if (speechRecognizer != recognizer || !gate.isActive(owner, generation)) return;
                 String text = firstResult(partialResults);
                 if (!text.isEmpty()) {
                     if (nativeFirstPartialElapsedMs < 0L) {
@@ -408,7 +412,7 @@ public final class NativeVoiceController {
 
             @Override
             public void onResults(Bundle results) {
-                if (!gate.isActive(owner, generation)) return;
+                if (speechRecognizer != recognizer || !gate.isActive(owner, generation)) return;
                 String text = firstResult(results).trim();
                 long totalMs = Math.max(0L, SystemClock.elapsedRealtime() - nativeListenStartElapsedMs);
                 TurnTiming timing = new TurnTiming(
@@ -420,7 +424,6 @@ public final class NativeVoiceController {
                 } else {
                     dispatchTerminalResult(owner, generation, text, timing);
                 }
-                resumeWakeServiceIfRunning();
             }
 
             @Override
@@ -448,12 +451,11 @@ public final class NativeVoiceController {
         if (!VoskModelCache.hasAsset(appContext)) {
             dispatchTerminalError(owner, generation, "missing",
                     "No offline English voice model is available. Typed commands still work.");
-            resumeWakeServiceIfRunning();
+
             return;
         }
 
         voskStopRequested = false;
-        voskCancelRequested = false;
 
         if (!VoskModelCache.isModelWarm() && activeListener != null) {
             activeListener.onPreparing(generation, "Preparing voice…");
@@ -467,12 +469,12 @@ public final class NativeVoiceController {
         Recognizer recognizer = null;
         AudioRecord audioRecord = null;
         short[] frame = new short[FRAME_SAMPLES];
+        final String workerLeaseId = modelHolderId + "_" + generation;
 
         try {
-            VoskModelCache.ModelLease lease = VoskModelCache.acquireSharedModel(appContext, modelHolderId);
-            holdsModelLease = true;
+            VoskModelCache.ModelLease lease = VoskModelCache.acquireSharedModel(appContext, workerLeaseId);
 
-            if (voskCancelRequested || !gate.isActive(owner, generation)) {
+            if (!gate.isActive(owner, generation)) {
                 return;
             }
 
@@ -500,10 +502,17 @@ public final class NativeVoiceController {
                 return;
             }
 
-            activeVoskRecord = audioRecord;
             recognizer = new Recognizer(lease.model, (float) SAMPLE_RATE);
-
-            audioRecord.startRecording();
+            synchronized (recordingLock) {
+                if (released || !gate.isActive(owner, generation)) return;
+                if (voskStopRequested) {
+                    postTerminalError(owner, generation, "no-match",
+                            "No words were recognized. Try again or type instead.");
+                    return;
+                }
+                audioRecord.startRecording();
+                activeVoskRecord = audioRecord;
+            }
             if (audioRecord.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                 postTerminalError(owner, generation, "busy",
                         "Android blocked microphone capture right now. Typed commands still work.");
@@ -520,9 +529,11 @@ public final class NativeVoiceController {
             ForegroundEndpointTracker tracker = new ForegroundEndpointTracker();
             ForegroundEndpointTracker.FinalizeReason finalizeReason = ForegroundEndpointTracker.FinalizeReason.MANUAL_STOP;
 
-            while (!voskCancelRequested && !voskStopRequested && !Thread.currentThread().isInterrupted()) {
+            while (gate.isActive(owner, generation) && !voskStopRequested && !Thread.currentThread().isInterrupted()) {
                 int read = audioRecord.read(frame, 0, frame.length);
                 if (read < 0) {
+                    closeVoskRecord(audioRecord);
+                    audioRecord = null;
                     postTerminalError(owner, generation, "recognition",
                             "Microphone capture was interrupted. Try again or type instead.");
                     return;
@@ -560,7 +571,7 @@ public final class NativeVoiceController {
                 }
             }
 
-            if (voskCancelRequested || !gate.isActive(owner, generation)) {
+            if (!gate.isActive(owner, generation)) {
                 return;
             }
 
@@ -569,8 +580,7 @@ public final class NativeVoiceController {
             }
 
             // Release microphone BEFORE running final lattice flush.
-            releaseRecordQuietly(audioRecord);
-            activeVoskRecord = null;
+            closeVoskRecord(audioRecord);
             audioRecord = null;
 
             mainHandler.post(() -> {
@@ -602,7 +612,7 @@ public final class NativeVoiceController {
                             + " total_listen_ms=" + timing.totalListenMs
                             + " reason=" + timing.finalizeReason);
 
-            if (voskCancelRequested || !gate.isActive(owner, generation)) {
+            if (!gate.isActive(owner, generation)) {
                 return;
             }
 
@@ -610,13 +620,14 @@ public final class NativeVoiceController {
                 postTerminalError(owner, generation, "no-match",
                         "No words were recognized. Try again or type instead.");
             } else {
-                mainHandler.post(() -> {
-                    dispatchTerminalResult(owner, generation, finalTranscript, timing);
-                    resumeWakeServiceIfRunning();
-                });
+                mainHandler.post(() -> dispatchTerminalResult(owner, generation, finalTranscript, timing));
             }
         } catch (Exception failed) {
-            if (!voskCancelRequested) {
+            if (audioRecord != null) {
+                closeVoskRecord(audioRecord);
+                audioRecord = null;
+            }
+            if (gate.isActive(owner, generation)) {
                 postTerminalError(owner, generation, "recognition",
                         "Bundled offline recognizer failed. Try again or type instead.");
             }
@@ -629,23 +640,17 @@ public final class NativeVoiceController {
                     // Already closed.
                 }
             }
-            if (audioRecord != null) {
-                releaseRecordQuietly(audioRecord);
-            }
-            if (activeVoskRecord == audioRecord) {
-                activeVoskRecord = null;
-            }
-            if (voskWorkerThread == Thread.currentThread()) {
-                voskWorkerThread = null;
-            }
+            if (audioRecord != null) closeVoskRecord(audioRecord);
+            VoskModelCache.releaseSharedModel(workerLeaseId);
+            Thread finishedWorker = Thread.currentThread();
+            mainHandler.post(() -> {
+                if (voskWorkerThread == finishedWorker) voskWorkerThread = null;
+            });
         }
     }
 
     private void postTerminalError(String owner, int generation, String code, String detail) {
-        mainHandler.post(() -> {
-            dispatchTerminalError(owner, generation, code, detail);
-            resumeWakeServiceIfRunning();
-        });
+        mainHandler.post(() -> dispatchTerminalError(owner, generation, code, detail));
     }
 
     /** Throttles and dedupes live partials to ~5 updates/s (200 ms interval). */
@@ -701,44 +706,25 @@ public final class NativeVoiceController {
     }
 
     private void cancelVoskWorker() {
-        voskCancelRequested = true;
         voskStopRequested = true;
-        AudioRecord rec = activeVoskRecord;
-        activeVoskRecord = null;
-        if (rec != null) {
-            releaseRecordQuietly(rec);
+        synchronized (recordingLock) {
+            if (activeVoskRecord != null) {
+                try {
+                    activeVoskRecord.stop();
+                } catch (IllegalStateException ignored) {
+                    // Recording has already stopped.
+                }
+            }
         }
         Thread worker = voskWorkerThread;
         voskWorkerThread = null;
-        if (worker != null && worker != Thread.currentThread()) {
-            worker.interrupt();
-            try {
-                worker.join(400);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        if (worker != null) worker.interrupt();
     }
 
-    private void pauseWakeServiceForForeground() {
-        if (!MementoWakeService.isServiceRunning()) return;
-        Intent intent = new Intent(appContext, MementoWakeService.class);
-        intent.setAction(MementoWakeService.ACTION_PAUSE_FOR_FOREGROUND);
-        try {
-            appContext.startService(intent);
-        } catch (RuntimeException ignored) {
-            // Service not running.
-        }
-    }
-
-    private void resumeWakeServiceIfRunning() {
-        if (!MementoWakeService.isServiceRunning()) return;
-        Intent intent = new Intent(appContext, MementoWakeService.class);
-        intent.setAction(MementoWakeService.ACTION_RESUME_AFTER_FOREGROUND);
-        try {
-            appContext.startService(intent);
-        } catch (RuntimeException ignored) {
-            // Service not running.
+    private void closeVoskRecord(AudioRecord record) {
+        synchronized (recordingLock) {
+            if (activeVoskRecord == record) activeVoskRecord = null;
+            releaseRecordQuietly(record);
         }
     }
 

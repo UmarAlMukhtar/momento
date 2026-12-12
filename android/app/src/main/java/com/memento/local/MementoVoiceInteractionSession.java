@@ -23,13 +23,14 @@ import android.widget.TextView;
  *   with the chosen wake name and an explicit "Unlock to continue" action that
  *   hands off to LockAckActivity (normal OS KeyguardManager unlock). No memory,
  *   no camera, and no private content are ever rendered while locked.
- * - When unlocked, performs an authorized foreground handoff to MainActivity
+ * - When unlocked, performs an authorized foreground handoff to AssistantActivity
  *   with EXTRA_UNLOCKED=true and closes the overlay cleanly.
  */
 public final class MementoVoiceInteractionSession extends VoiceInteractionSession {
     private String pendingUtterance = "";
     private String pendingSource = "assistant_role";
     private long pendingWakeElapsedMs = -1L;
+    private boolean handedOff;
 
     public MementoVoiceInteractionSession(Context context) {
         super(context);
@@ -104,6 +105,7 @@ public final class MementoVoiceInteractionSession extends VoiceInteractionSessio
     @Override
     public void onShow(Bundle args, int showFlags) {
         super.onShow(args, showFlags);
+        handedOff = false;
         pendingUtterance = args == null ? "" : args.getString(AssistantPrefs.EXTRA_UTTERANCE, "");
         if (pendingUtterance == null) pendingUtterance = "";
         pendingUtterance = pendingUtterance.trim();
@@ -113,11 +115,18 @@ public final class MementoVoiceInteractionSession extends VoiceInteractionSessio
 
         KeyguardManager km = getContext().getSystemService(KeyguardManager.class);
         if (km != null && km.isKeyguardLocked()) {
+            pendingUtterance = "";
             // Stay on the privacy-safe locked acknowledgement view until user taps Unlock.
             return;
         }
 
         launchUnlockedAssistant();
+    }
+
+    @Override
+    public void onHide() {
+        if (!handedOff) MementoWakeService.resumeAfterAbandonedWake(getContext());
+        super.onHide();
     }
 
     private void openLockAck() {
@@ -136,23 +145,24 @@ public final class MementoVoiceInteractionSession extends VoiceInteractionSessio
             try {
                 getContext().startActivity(lockAck);
             } catch (RuntimeException ignored) {
-                // OS blocked launch; keep locked acknowledgement visible cleanly.
+                // Leave the safe screen visible so the user can retry or cancel.
                 return;
             }
         }
+        handedOff = true;
         finish();
     }
 
     private void launchUnlockedAssistant() {
-        Intent launch = new Intent(getContext(), MainActivity.class);
-        launch.setAction(AssistantPrefs.ACTION_WAKE_LAUNCH);
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        boolean setupComplete = AssistantPrefs.isOnboardingComplete(getContext());
+        Intent launch = new Intent(getContext(), setupComplete ? AssistantActivity.class : MainActivity.class);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         launch.putExtra(AssistantPrefs.EXTRA_UNLOCKED, true);
         launch.putExtra(AssistantPrefs.EXTRA_SOURCE, pendingSource);
         if (pendingWakeElapsedMs > 0L) {
             launch.putExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, pendingWakeElapsedMs);
         }
-        if (!pendingUtterance.isEmpty()) {
+        if (setupComplete && !pendingUtterance.isEmpty()) {
             launch.putExtra(AssistantPrefs.EXTRA_UTTERANCE, pendingUtterance);
         }
         try {
@@ -164,6 +174,7 @@ public final class MementoVoiceInteractionSession extends VoiceInteractionSessio
                 return;
             }
         }
+        handedOff = true;
         finish();
     }
 

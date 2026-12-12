@@ -10,12 +10,12 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -26,44 +26,48 @@ import android.widget.Toast;
 import com.memento.local.data.LegacyWebViewMigrator;
 import com.memento.local.data.MemoryModels;
 import com.memento.local.data.SqliteMemoryRepository;
-import com.memento.local.dialogue.DialogueEngine;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Memento native Android Home Activity (versionCode 3 — zero WebView UI).
- *
- * Provides:
- * - Minimal editable/renameable wake name first-run setup (suggested "Nova").
- * - Chosen wake name, real offline voice readiness, Talk / Type / Library / Teach.
- * - One-time consent-gated offline legacy IndexedDB migration banner ONLY when a
- *   prior v1/v2 WebView IndexedDB store exists on disk (fresh installs never
- *   construct a WebView).
- * - Public Android default Assistant role setup (RoleManager) and separately
- *   opt-in persistent custom-name wake microphone foreground service controls.
- * - Recent confirmed placements list and native Privacy & Backup access.
- */
+/** First-run setup and the native entry point for Memento sessions. */
 public final class MainActivity extends Activity {
     private static final int WAKE_PERMISSIONS_REQUEST = 4103;
     private static final int ASSISTANT_ROLE_REQUEST = 4104;
+    private static final int SETUP_PERMISSIONS_REQUEST = 4105;
 
     private static volatile WeakReference<MainActivity> activeInstance = new WeakReference<>(null);
 
     private SqliteMemoryRepository repository;
-    private NativeVoiceController voiceProbe;
-    private OfflineTtsManager ttsProbe;
-
     private LinearLayout rootContent;
-    private TextView wakeReadinessText;
-    private TextView ttsReadinessText;
+    private EditText setupNameInput;
+    private String setupNameDraft;
     private TextView assistantRoleText;
     private TextView persistentWakeText;
+    private TextView homeWakeHint;
     private LinearLayout recentContainer;
-    private LinearLayout migrationCard;
     private boolean showSetupPanel;
     private boolean migrationRunning;
+    private boolean resumed;
+
+    static boolean tryOpenForegroundWake(Bundle sessionArgs) {
+        MainActivity activity = activeInstance.get();
+        if (activity == null || !activity.resumed || !activity.hasWindowFocus()
+                || activity.isFinishing() || activity.isDestroyed()
+                || !AssistantPrefs.isOnboardingComplete(activity)) return false;
+
+        PowerManager power = activity.getSystemService(PowerManager.class);
+        KeyguardManager keyguard = activity.getSystemService(KeyguardManager.class);
+        if (power == null || !power.isInteractive() || keyguard == null || keyguard.isKeyguardLocked()) {
+            return false;
+        }
+        Intent launch = new Intent(activity, AssistantActivity.class);
+        if (sessionArgs != null) launch.putExtras(sessionArgs);
+        launch.putExtra(AssistantPrefs.EXTRA_MODE, "assistant");
+        activity.startActivity(launch);
+        return true;
+    }
 
     public static void notifyAssistantStatusChanged() {
         MainActivity activity = activeInstance.get();
@@ -78,24 +82,11 @@ public final class MainActivity extends Activity {
         activeInstance = new WeakReference<>(this);
 
         repository = SqliteMemoryRepository.getInstance(this);
-        voiceProbe = new NativeVoiceController(this);
-        ttsProbe = new OfflineTtsManager(this, new OfflineTtsManager.Listener() {
-            @Override
-            public void onTtsReadyChanged(boolean ready, String detail) {
-                refreshDynamicSections();
-            }
-
-            @Override
-            public void onTtsStart(String utteranceId) {
-            }
-
-            @Override
-            public void onTtsDone(String utteranceId) {
-            }
-        });
-
+        if (savedInstanceState != null) {
+            setupNameDraft = savedInstanceState.getString("setup_name_draft");
+            showSetupPanel = savedInstanceState.getBoolean("show_settings");
+        }
         buildBaseLayout();
-        voiceProbe.checkSupport((state, detail) -> runOnUiThread(this::refreshDynamicSections));
         handleIncomingIntent(getIntent());
     }
 
@@ -109,8 +100,15 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         activeInstance = new WeakReference<>(this);
-        rebuildHome();
+        refreshDynamicSections();
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        super.onPause();
     }
 
     @Override
@@ -118,56 +116,36 @@ public final class MainActivity extends Activity {
         if (activeInstance.get() == this) {
             activeInstance = new WeakReference<>(null);
         }
-        if (voiceProbe != null) voiceProbe.release();
-        if (ttsProbe != null) ttsProbe.shutdown();
         super.onDestroy();
     }
 
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (setupNameInput != null) {
+            outState.putString("setup_name_draft", setupNameInput.getText().toString());
+        }
+        outState.putBoolean("show_settings", showSetupPanel);
+    }
+
     private void handleIncomingIntent(Intent intent) {
-        if (intent == null) return;
-        String action = intent.getAction();
-        boolean isAssist = Intent.ACTION_ASSIST.equals(action);
-        boolean isWakeLaunch = AssistantPrefs.ACTION_WAKE_LAUNCH.equals(action);
-        if (!isAssist && !isWakeLaunch) return;
+        if (intent == null || !Intent.ACTION_ASSIST.equals(intent.getAction())
+                || !AssistantPrefs.isOnboardingComplete(this)) return;
 
-        String source = intent.getStringExtra(AssistantPrefs.EXTRA_SOURCE);
-        if (source == null || source.trim().isEmpty()) {
-            source = isAssist ? "assist_intent" : "wake_service";
+        // MainActivity is exported. System and external invocations enter the same
+        // blank session and cannot supply an utterance, mode or unlock state.
+        KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+        if (keyguard != null && keyguard.isKeyguardLocked()) {
+            startActivity(new Intent(this, LockAckActivity.class));
+        } else {
+            openAssistantActivity("assistant");
         }
-        String utterance = intent.getStringExtra(AssistantPrefs.EXTRA_UTTERANCE);
-        if (utterance == null) utterance = "";
-        long wakeElapsedMs = intent.getLongExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, -1L);
-
-        // Strict lock-screen boundary: NEVER open camera or memories while locked!
-        KeyguardManager km = getSystemService(KeyguardManager.class);
-        if (km != null && km.isKeyguardLocked()) {
-            Intent lockAck = new Intent(this, LockAckActivity.class);
-            lockAck.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            lockAck.putExtra(AssistantPrefs.EXTRA_SOURCE, source);
-            if (wakeElapsedMs > 0L) lockAck.putExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, wakeElapsedMs);
-            if (!utterance.isEmpty()) lockAck.putExtra(AssistantPrefs.EXTRA_UTTERANCE, utterance);
-            startActivity(lockAck);
-            return;
-        }
-
-        openAssistantActivity("assistant", utterance, source, wakeElapsedMs);
     }
 
-    private void openAssistantActivity(String mode, String utterance, String source) {
-        openAssistantActivity(mode, utterance, source, -1L);
-    }
-
-    private void openAssistantActivity(String mode, String utterance, String source, long wakeElapsedMs) {
+    private void openAssistantActivity(String mode) {
         Intent launch = new Intent(this, AssistantActivity.class);
         launch.putExtra(AssistantPrefs.EXTRA_MODE, mode);
-        launch.putExtra(AssistantPrefs.EXTRA_SOURCE, source);
-        launch.putExtra(AssistantPrefs.EXTRA_UNLOCKED, true);
-        if (wakeElapsedMs > 0L) {
-            launch.putExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, wakeElapsedMs);
-        }
-        if (utterance != null && !utterance.trim().isEmpty()) {
-            launch.putExtra(AssistantPrefs.EXTRA_UTTERANCE, utterance.trim());
-        }
+        launch.putExtra(AssistantPrefs.EXTRA_SOURCE, "foreground");
         startActivity(launch);
     }
 
@@ -188,228 +166,211 @@ public final class MainActivity extends Activity {
     private void rebuildHome() {
         if (rootContent == null) return;
         rootContent.removeAllViews();
+        recentContainer = null;
+        assistantRoleText = null;
+        persistentWakeText = null;
+        homeWakeHint = null;
+        setupNameInput = null;
 
-        // Top header row: Memento wordmark + Privacy shortcut
+        boolean setupComplete = AssistantPrefs.isOnboardingComplete(this);
         LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView brand = UiKit.title(this, "Memento", 24);
-        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        header.addView(brand, brandLp);
-
-        Button privacyBtn = UiKit.chipButton(this, "Privacy", false);
-        privacyBtn.setOnClickListener(v -> startActivity(new Intent(this, PrivacyActivity.class)));
-        header.addView(privacyBtn);
+        header.addView(UiKit.title(this, "Memento", 24),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (setupComplete) {
+            Button settings = UiKit.secondaryButton(this, showSetupPanel ? "Done" : "Settings");
+            settings.setOnClickListener(v -> {
+                showSetupPanel = !showSetupPanel;
+                rebuildHome();
+            });
+            header.addView(settings);
+        }
         rootContent.addView(header);
 
-        // One-time upgrade migration banner ONLY if prior WebView store exists on disk and isn't validated yet.
-        if (LegacyWebViewMigrator.hasPriorWebViewStore(this) && !AssistantPrefs.isMigrationValidated(this)) {
-            migrationCard = buildMigrationBanner();
-            rootContent.addView(migrationCard, UiKit.matchWrap(16, this));
+        if (!setupComplete) {
+            LinearLayout step;
+            if (!AssistantPrefs.isWakeNameConfirmed(this)) {
+                step = buildFirstRunWakeCard();
+            } else if (AssistantPrefs.isOnboardingWakeOffer(this)) {
+                step = buildOnboardingWakeCard();
+            } else {
+                step = buildSetupPermissions();
+            }
+            rootContent.addView(step, UiKit.matchWrap(24, this));
+            return;
         }
 
-        // First-run minimal wake-name setup OR active Assistant Home Card
-        if (!AssistantPrefs.isWakeNameConfirmed(this)) {
-            rootContent.addView(buildFirstRunWakeCard(), UiKit.matchWrap(16, this));
+        if (showSetupPanel) {
+            rootContent.addView(buildSettingsCard(), UiKit.matchWrap(16, this));
         } else {
-            rootContent.addView(buildAssistantHomeCard(), UiKit.matchWrap(16, this));
+            rootContent.addView(buildAssistantHomeCard(), UiKit.matchWrap(24, this));
+            recentContainer = new LinearLayout(this);
+            recentContainer.setOrientation(LinearLayout.VERTICAL);
+            rootContent.addView(recentContainer, UiKit.matchWrap(20, this));
         }
 
-        // Android Assistant Role & Persistent Wake Setup Card (expandable)
-        rootContent.addView(buildAndroidAssistantSetupCard(), UiKit.matchWrap(16, this));
-
-        // Recent confirmed placements
-        recentContainer = new LinearLayout(this);
-        recentContainer.setOrientation(LinearLayout.VERTICAL);
-        rootContent.addView(recentContainer, UiKit.matchWrap(20, this));
-
+        if (LegacyWebViewMigrator.hasPriorWebViewStore(this) && !AssistantPrefs.isMigrationValidated(this)) {
+            rootContent.addView(buildMigrationBanner(), UiKit.matchWrap(16, this));
+        }
         refreshDynamicSections();
     }
 
     private LinearLayout buildFirstRunWakeCard() {
         LinearLayout card = UiKit.card(this);
-        card.addView(UiKit.eyebrow(this, "First-run setup"));
-        TextView heading = UiKit.title(this, "Choose your assistant's wake name", 21);
-        card.addView(heading, UiKit.matchWrap(6, this));
+        AudioOrbView orb = new AudioOrbView(this);
+        orb.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams orbSize = new LinearLayout.LayoutParams(
+                UiKit.dp(this, 68), UiKit.dp(this, 68));
+        orbSize.bottomMargin = UiKit.dp(this, 10);
+        card.addView(orb, orbSize);
+        card.addView(UiKit.title(this, "Name your assistant", 24));
+        card.addView(UiKit.body(this, "Nova is ready to use. You can change the name anytime."),
+                UiKit.matchWrap(8, this));
 
-        TextView desc = UiKit.body(
-                this,
-                "Suggested name is \"Nova\". You can rename it anytime. Memento listens offline only when you talk or enable persistent wake.");
-        card.addView(desc, UiKit.matchWrap(8, this));
+        setupNameInput = UiKit.input(this, "Assistant name");
+        setupNameInput.setSingleLine(true);
+        setupNameInput.setText(setupNameDraft == null ? AssistantPrefs.getWakeName(this) : setupNameDraft);
+        setupNameInput.setSelection(setupNameInput.getText().length());
+        card.addView(setupNameInput, UiKit.matchWrap(16, this));
 
-        EditText nameInput = UiKit.input(this, "Nova");
-        nameInput.setText(AssistantPrefs.getWakeName(this));
-        nameInput.setSelection(nameInput.getText().length());
-        card.addView(nameInput, UiKit.matchWrap(14, this));
-
-        Button saveBtn = UiKit.primaryButton(this, "Use this wake name");
-        saveBtn.setOnClickListener(v -> {
-            String saved = AssistantPrefs.setWakeName(this, nameInput.getText().toString());
+        Button next = UiKit.primaryButton(this, "Continue");
+        next.setOnClickListener(v -> {
+            String saved = AssistantPrefs.setWakeName(this, setupNameInput.getText().toString());
             if (saved.isEmpty()) {
-                Toast.makeText(this, "Enter at least two letters (for example, Nova).", Toast.LENGTH_SHORT).show();
+                setupNameInput.setError("Enter a name with at least two letters.");
+                setupNameInput.requestFocus();
                 return;
             }
+            setupNameDraft = null;
+            InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(setupNameInput.getWindowToken(), 0);
             rebuildHome();
         });
-        card.addView(saveBtn, UiKit.matchWrap(12, this));
-
-        // Still allow Type & Library immediately even before confirming wake name
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        Button typeBtn = UiKit.secondaryButton(this, "Type");
-        typeBtn.setOnClickListener(v -> openTypedCommandDialog());
-        Button libBtn = UiKit.secondaryButton(this, "Library");
-        libBtn.setOnClickListener(v -> startActivity(new Intent(this, LibraryActivity.class)));
-
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        half.rightMargin = UiKit.dp(this, 6);
-        row.addView(typeBtn, half);
-        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        half2.leftMargin = UiKit.dp(this, 6);
-        row.addView(libBtn, half2);
-        card.addView(row, UiKit.matchWrap(10, this));
-
+        card.addView(next, UiKit.matchWrap(14, this));
         return card;
+    }
+
+    private LinearLayout buildSetupPermissions() {
+        String name = AssistantPrefs.getWakeName(this);
+        LinearLayout card = UiKit.card(this);
+        card.addView(UiKit.title(this, "Talk to " + name, 24));
+        card.addView(UiKit.body(this, "The microphone hears your commands. The camera frames a place "
+                + "or item, and a photo is saved only if you approve it. Both are optional."),
+                UiKit.matchWrap(8, this));
+
+        Button allow = UiKit.primaryButton(this, "Set up camera and microphone");
+        allow.setOnClickListener(v -> requestSetupPermissions());
+        card.addView(allow, UiKit.matchWrap(16, this));
+
+        Button skip = UiKit.secondaryButton(this, "Continue with typing");
+        skip.setOnClickListener(v -> finishOnboarding(true));
+        card.addView(skip, UiKit.matchWrap(8, this));
+        return card;
+    }
+
+    private void requestSetupPermissions() {
+        List<String> needed = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CAMERA);
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (needed.isEmpty()) {
+            finishSetupPermissions();
+        } else {
+            requestPermissions(needed.toArray(new String[0]), SETUP_PERMISSIONS_REQUEST);
+        }
+    }
+
+    private void finishSetupPermissions() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            finishOnboarding(true);
+            return;
+        }
+        AssistantPrefs.offerOnboardingWake(this);
+        rebuildHome();
+    }
+
+    private LinearLayout buildOnboardingWakeCard() {
+        String name = AssistantPrefs.getWakeName(this);
+        LinearLayout card = UiKit.card(this);
+        card.addView(UiKit.title(this, "Open with “Hey " + name + "”", 24));
+        card.addView(UiKit.body(this, "If enabled, Memento listens for your wake name on this device. "
+                + "Allow notifications to get Pause and Stop controls while it listens."),
+                UiKit.matchWrap(8, this));
+        Button enable = UiKit.primaryButton(this, "Enable hands-free wake");
+        enable.setOnClickListener(v -> requestStartPersistentWake());
+        card.addView(enable, UiKit.matchWrap(16, this));
+        Button skip = UiKit.secondaryButton(this, "Maybe later");
+        skip.setOnClickListener(v -> finishOnboarding(false));
+        card.addView(skip, UiKit.matchWrap(8, this));
+        return card;
+    }
+
+    private void finishOnboarding(boolean openTyping) {
+        AssistantPrefs.completeOnboarding(this);
+        rebuildHome();
+        if (openTyping) openAssistantActivity("type");
     }
 
     private LinearLayout buildAssistantHomeCard() {
-        String wakeName = AssistantPrefs.getWakeName(this);
+        String name = AssistantPrefs.getWakeName(this);
         LinearLayout card = UiKit.card(this);
+        card.addView(UiKit.title(this, "What should " + name + " remember?", 24));
+        card.addView(UiKit.body(this, "Try “This is my study table,” “Keys here,” or “Where are my keys?”"),
+                UiKit.matchWrap(10, this));
 
-        LinearLayout topRow = new LinearLayout(this);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button talk = UiKit.primaryButton(this, "Talk to " + name);
+        talk.setOnClickListener(v -> openAssistantActivity("assistant"));
+        card.addView(talk, UiKit.matchWrap(18, this));
 
-        LinearLayout left = new LinearLayout(this);
-        left.setOrientation(LinearLayout.VERTICAL);
-        left.addView(UiKit.eyebrow(this, "Offline Assistant"));
-        left.addView(UiKit.title(this, wakeName, 26), UiKit.matchWrap(2, this));
-        topRow.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        Button renameBtn = UiKit.chipButton(this, "Rename", false);
-        renameBtn.setOnClickListener(v -> showRenameDialog());
-        topRow.addView(renameBtn);
-        card.addView(topRow);
-
-        wakeReadinessText = UiKit.body(this, voiceProbe.getReadinessDetail());
-        card.addView(wakeReadinessText, UiKit.matchWrap(10, this));
-
-        ttsReadinessText = UiKit.muted(this, ttsProbe.getDetail());
-        card.addView(ttsReadinessText, UiKit.matchWrap(4, this));
-
-        // Primary CTA: opens native quiet Camera2 + pulsing mic viewfinder
-        Button talkBtn = UiKit.primaryButton(this, "Talk to " + wakeName);
-        talkBtn.setOnClickListener(v -> openAssistantActivity("assistant", "", "foreground"));
-        card.addView(talkBtn, UiKit.matchWrap(16, this));
-
-        // Secondary row: Type · Library · Teach place
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-
-        Button typeBtn = UiKit.secondaryButton(this, "Type");
-        typeBtn.setOnClickListener(v -> openTypedCommandDialog());
-
-        Button libBtn = UiKit.secondaryButton(this, "Library");
-        libBtn.setOnClickListener(v -> startActivity(new Intent(this, LibraryActivity.class)));
-
-        Button teachBtn = UiKit.secondaryButton(this, "Teach");
-        teachBtn.setOnClickListener(v -> openAssistantActivity("teach", "", "foreground"));
-
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp1.rightMargin = UiKit.dp(this, 6);
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp2.leftMargin = UiKit.dp(this, 3);
-        lp2.rightMargin = UiKit.dp(this, 3);
-        LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp3.leftMargin = UiKit.dp(this, 6);
-
-        actions.addView(typeBtn, lp1);
-        actions.addView(libBtn, lp2);
-        actions.addView(teachBtn, lp3);
-        card.addView(actions, UiKit.matchWrap(10, this));
-
-        TextView exampleHint = UiKit.muted(
-                this,
-                "Try: \"" + wakeName + ", I left my keys on the study table\" or \"" + wakeName + ", where did I leave my keys?\"");
-        card.addView(exampleHint, UiKit.matchWrap(10, this));
-
+        Button type = UiKit.secondaryButton(this, "Type");
+        type.setOnClickListener(v -> openAssistantActivity("type"));
+        card.addView(type, UiKit.matchWrap(8, this));
+        homeWakeHint = UiKit.muted(this, "");
+        card.addView(homeWakeHint, UiKit.matchWrap(12, this));
         return card;
     }
 
-    private LinearLayout buildAndroidAssistantSetupCard() {
+    private LinearLayout buildSettingsCard() {
         LinearLayout card = UiKit.card(this);
+        card.addView(UiKit.title(this, "Assistant settings", 21));
 
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading = UiKit.title(this, "Android Assistant & Wake", 16);
-        head.addView(heading, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button rename = UiKit.secondaryButton(this, "Change assistant name");
+        rename.setOnClickListener(v -> showRenameDialog());
+        card.addView(rename, UiKit.matchWrap(12, this));
 
-        Button toggleBtn = UiKit.chipButton(this, showSetupPanel ? "Hide" : "Configure", showSetupPanel);
-        toggleBtn.setOnClickListener(v -> {
-            showSetupPanel = !showSetupPanel;
-            rebuildHome();
+        card.addView(UiKit.title(this, "Hands-free wake", 17), UiKit.matchWrap(20, this));
+        String name = AssistantPrefs.getWakeName(this);
+        card.addView(UiKit.body(this, "Say “Hey " + name + "” to open a session. When enabled, "
+                + "Memento listens on your device and shows a notification with Pause and Stop. "
+                + "Camera and saved memories require Android unlock."),
+                UiKit.matchWrap(6, this));
+        persistentWakeText = UiKit.muted(this, "");
+        card.addView(persistentWakeText, UiKit.matchWrap(8, this));
+
+        Button start = UiKit.primaryButton(this, "Enable hands-free wake");
+        start.setOnClickListener(v -> requestStartPersistentWake());
+        card.addView(start, UiKit.matchWrap(8, this));
+        Button stop = UiKit.secondaryButton(this, "Turn off hands-free wake");
+        stop.setOnClickListener(v -> {
+            AssistantPrefs.setPersistentWakeOptedIn(this, false);
+            if (MementoWakeService.isServiceRunning()) {
+                sendWakeServiceAction(MementoWakeService.ACTION_STOP);
+            }
         });
-        head.addView(toggleBtn);
-        card.addView(head);
+        card.addView(stop, UiKit.matchWrap(8, this));
 
         assistantRoleText = UiKit.muted(this, "");
-        card.addView(assistantRoleText, UiKit.matchWrap(6, this));
+        card.addView(assistantRoleText, UiKit.matchWrap(16, this));
+        Button role = UiKit.secondaryButton(this, "Choose Android assistant");
+        role.setOnClickListener(v -> launchAssistantRoleChooser());
+        card.addView(role, UiKit.matchWrap(8, this));
 
-        persistentWakeText = UiKit.muted(this, "");
-        card.addView(persistentWakeText, UiKit.matchWrap(4, this));
-
-        if (!showSetupPanel) return card;
-
-        // 1. Default Assistant Role button
-        Button roleBtn = UiKit.secondaryButton(this, "Choose Memento as default Assistant");
-        roleBtn.setOnClickListener(v -> launchAssistantRoleChooser());
-        card.addView(roleBtn, UiKit.matchWrap(12, this));
-
-        // 2. Opt-in persistent custom-name microphone foreground service
-        TextView wakeHeader = UiKit.eyebrow(this, "Optional persistent wake (microphone foreground service)");
-        card.addView(wakeHeader, UiKit.matchWrap(16, this));
-
-        TextView limitsNote = UiKit.muted(
-                this,
-                "Uses an ordinary Android microphone foreground service with a live mic indicator and Pause/Stop notification. Wake spotting uses a constrained offline Vosk grammar (<name> / Hey <name> + [unk]) with a separate unconstrained command decoder over a bounded RAM buffer; non-wake audio is discarded, TTS echo is suppressed, boot auto-start is off, and locked wakes require normal Android unlock. Wake accuracy remains unproven until real audio/device detector testing.");
-        card.addView(limitsNote, UiKit.matchWrap(6, this));
-
-        LinearLayout wakeRow = new LinearLayout(this);
-        wakeRow.setOrientation(LinearLayout.HORIZONTAL);
-
-        Button startWake = UiKit.primaryButton(this, "Start wake");
-        startWake.setOnClickListener(v -> requestStartPersistentWake());
-
-        Button pauseWake = UiKit.secondaryButton(this, "Pause");
-        pauseWake.setOnClickListener(v -> sendWakeServiceAction(MementoWakeService.ACTION_USER_PAUSE));
-
-        Button stopWake = UiKit.secondaryButton(this, "Stop");
-        stopWake.setOnClickListener(v -> {
-            AssistantPrefs.setPersistentWakeOptedIn(this, false);
-            sendWakeServiceAction(MementoWakeService.ACTION_STOP);
-            refreshDynamicSections();
-        });
-
-        LinearLayout.LayoutParams w1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f);
-        w1.rightMargin = UiKit.dp(this, 6);
-        LinearLayout.LayoutParams w2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f);
-        w2.rightMargin = UiKit.dp(this, 6);
-        LinearLayout.LayoutParams w3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f);
-        wakeRow.addView(startWake, w1);
-        wakeRow.addView(pauseWake, w2);
-        wakeRow.addView(stopWake, w3);
-        card.addView(wakeRow, UiKit.matchWrap(10, this));
-
-        // 3. Opt-in rearm after bounded conversation
-        CheckBox rearmBox = new CheckBox(this);
-        rearmBox.setText("Opt in: listen for another turn after answering (bounded)");
-        rearmBox.setTextColor(UiKit.INK_SOFT);
-        rearmBox.setChecked(AssistantPrefs.isRearmAfterConversation(this));
-        rearmBox.setOnCheckedChangeListener((btn, checked) -> AssistantPrefs.setRearmAfterConversation(this, checked));
-        card.addView(rearmBox, UiKit.matchWrap(12, this));
-
+        Button privacy = UiKit.secondaryButton(this, "Privacy");
+        privacy.setOnClickListener(v -> startActivity(new Intent(this, PrivacyActivity.class)));
+        card.addView(privacy, UiKit.matchWrap(8, this));
         return card;
     }
 
@@ -448,12 +409,6 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshDynamicSections() {
-        if (wakeReadinessText != null) {
-            wakeReadinessText.setText("Voice: " + voiceProbe.getReadinessDetail());
-        }
-        if (ttsReadinessText != null) {
-            ttsReadinessText.setText("Speech: " + ttsProbe.getDetail());
-        }
         if (assistantRoleText != null) {
             boolean roleHeld = false;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -461,17 +416,21 @@ public final class MainActivity extends Activity {
                 roleHeld = rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)
                         && rm.isRoleHeld(RoleManager.ROLE_ASSISTANT);
             }
-            String roleStr = roleHeld
-                    ? (MementoVoiceInteractionService.isServiceReady()
-                            ? "Default Assistant: Active (VoiceInteractionService bound)"
-                            : "Default Assistant: Selected (waiting for OS service bind)")
-                    : "Default Assistant: Not selected (foreground actions work normally)";
-            assistantRoleText.setText(roleStr);
+            assistantRoleText.setText(roleHeld ? "Memento is your Android assistant."
+                    : "Android assistant selection is optional.");
         }
         if (persistentWakeText != null) {
-            persistentWakeText.setText(
-                    "Persistent wake (" + MementoWakeService.getCurrentState() + "): "
-                            + MementoWakeService.getCurrentDetail());
+            persistentWakeText.setText(MementoWakeService.isServiceRunning()
+                    ? MementoWakeService.getCurrentDetail() : "Hands-free wake is off.");
+        }
+        if (homeWakeHint != null) {
+            String name = AssistantPrefs.getWakeName(this);
+            String state = MementoWakeService.getCurrentState();
+            homeWakeHint.setText(switch (state) {
+                case "listening" -> "Hands-free wake · “Hey " + name + "”";
+                case "paused" -> "Hands-free wake is paused.";
+                default -> "Enable “Hey " + name + "” in Settings.";
+            });
         }
         renderRecentPlacements();
     }
@@ -487,19 +446,15 @@ public final class MainActivity extends Activity {
         header.addView(
                 UiKit.title(this, "Recently confirmed", 18),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        header.addView(UiKit.muted(
-                this,
-                snap.locations.size() + " places · " + snap.objects.size() + " items"));
+        Button library = UiKit.secondaryButton(this, "Library");
+        library.setOnClickListener(v -> startActivity(new Intent(this, LibraryActivity.class)));
+        header.addView(library);
         recentContainer.addView(header);
 
-        List<MemoryModels.PlacementRecord> recent = snap.recentPlacements(5);
+        List<MemoryModels.PlacementRecord> recent = snap.recentPlacements(1);
         if (recent.isEmpty()) {
-            LinearLayout empty = UiKit.card(this);
-            empty.addView(UiKit.body(
-                    this,
-                    "No confirmed memories yet. Tap \"Talk to " + AssistantPrefs.getWakeName(this)
-                            + "\", \"Teach\", or \"Type\" to save your first place or item."));
-            recentContainer.addView(empty, UiKit.matchWrap(10, this));
+            recentContainer.addView(UiKit.muted(this, "Saved items will appear here."),
+                    UiKit.matchWrap(8, this));
             return;
         }
 
@@ -573,166 +528,6 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
-    /** Native typed fallback dialog — works with zero camera and zero microphone. */
-    private void openTypedCommandDialog() {
-        String wakeName = AssistantPrefs.getWakeName(this);
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackgroundColor(UiKit.CARD);
-        int p = UiKit.dp(this, 18);
-        wrap.setPadding(p, p, p, p);
-
-        TextView hint = UiKit.muted(
-                this,
-                "Type Teach, Remember, or Recall (for example: \"This is my bedroom\", \"I left my keys on the study table\", or \"Where did I leave my keys?\").");
-        wrap.addView(hint);
-
-        EditText cmdInput = UiKit.input(this, "Type a command…");
-        wrap.addView(cmdInput, UiKit.matchWrap(10, this));
-
-        TextView replyView = UiKit.body(this, "");
-        wrap.addView(replyView, UiKit.matchWrap(10, this));
-
-        LinearLayout optionsBox = new LinearLayout(this);
-        optionsBox.setOrientation(LinearLayout.VERTICAL);
-        wrap.addView(optionsBox, UiKit.matchWrap(8, this));
-
-        final DialogueEngine.State[] stateHolder = new DialogueEngine.State[]{
-                DialogueEngine.createInitialState(
-                        wakeName,
-                        AssistantPrefs.getValidActivePlaceId(this, System.currentTimeMillis()),
-                        AssistantPrefs.getActivePlaceConfirmedAtMs(this),
-                        false)
-        };
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Type a command")
-                .setView(wrap)
-                .setPositiveButton("Run", null)
-                .setNegativeButton("Close", null)
-                .create();
-
-        final Runnable[] renderHolder = new Runnable[1];
-        renderHolder[0] = () -> {
-            DialogueEngine.State st = stateHolder[0];
-            replyView.setText(st.message);
-            optionsBox.removeAllViews();
-
-            if (st.phase == DialogueEngine.Phase.FOLLOWUP && st.followUp != null) {
-                for (DialogueEngine.Option opt : st.followUp.options) {
-                    Button b = UiKit.chipButton(this, opt.fullPath, false);
-                    b.setOnClickListener(v -> {
-                        DialogueEngine.Transition tr = DialogueEngine.selectOption(
-                                stateHolder[0], repository.loadSnapshot(), opt.id);
-                        stateHolder[0] = tr.state;
-                        renderHolder[0].run();
-                    });
-                    optionsBox.addView(b, UiKit.matchWrap(6, this));
-                }
-            } else if (st.phase == DialogueEngine.Phase.CONFIRMING && st.proposal != null) {
-                Button confirmBtn = UiKit.primaryButton(this, "Confirm & Save");
-                confirmBtn.setOnClickListener(v -> {
-                    DialogueEngine.Proposal prop = st.proposal;
-                    try {
-                        long nowMs = System.currentTimeMillis();
-                        if (prop.kind == DialogueEngine.ProposalKind.TEACH) {
-                            MemoryModels.MemorySnapshot cur = repository.loadSnapshot();
-                            MemoryModels.LocationRecord existing = prop.existingLocationId != null
-                                    ? cur.findLocation(prop.existingLocationId)
-                                    : DialogueEngine.findExactLocation(cur, prop.placeName, prop.parentId);
-                            MemoryModels.LocationRecord saved = existing != null
-                                    ? existing
-                                    : repository.createLocation(prop.placeName, prop.locationKind, prop.parentId, null);
-                            AssistantPrefs.setActivePlaceId(this, saved.id, nowMs);
-                            stateHolder[0] = DialogueEngine.commitSucceeded(
-                                    st, "Saved place \"" + saved.name + "\".", "", saved.id, nowMs).state;
-                        } else {
-                            repository.recordPlacement(
-                                    prop.objectName, prop.existingObjectId, null,
-                                    prop.locationId, prop.note, "command", null);
-                            stateHolder[0] = DialogueEngine.commitSucceeded(
-                                    st, "Saved " + prop.objectName + " at " + prop.locationPath + ".", "", null, nowMs).state;
-                        }
-                        cmdInput.setText("");
-                        refreshDynamicSections();
-                        renderHolder[0].run();
-                    } catch (Exception err) {
-                        replyView.setText(err.getMessage());
-                    }
-                });
-                optionsBox.addView(confirmBtn, UiKit.matchWrap(6, this));
-
-                Button cancelBtn = UiKit.secondaryButton(this, "Cancel");
-                cancelBtn.setOnClickListener(v -> {
-                    stateHolder[0] = DialogueEngine.abandon(stateHolder[0], "Cancelled. Nothing was saved.").state;
-                    renderHolder[0].run();
-                });
-                optionsBox.addView(cancelBtn, UiKit.matchWrap(6, this));
-            }
-        };
-
-        dialog.setOnShowListener(d -> {
-            Button runBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            runBtn.setOnClickListener(v -> {
-                String text = cmdInput.getText().toString().trim();
-                if (text.isEmpty()) return;
-                DialogueEngine.Transition tr = DialogueEngine.handleUtterance(
-                        stateHolder[0],
-                        repository.loadSnapshot(),
-                        text,
-                        DialogueEngine.Source.TYPED,
-                        false,
-                        false,
-                        stateHolder[0].turnId,
-                        System.currentTimeMillis(),
-                        false,
-                        wakeName);
-                stateHolder[0] = tr.state;
-                if (tr.effect.kind == DialogueEngine.EffectKind.FAREWELL_CLOSE) {
-                    dialog.dismiss();
-                    return;
-                }
-                if (tr.effect.kind == DialogueEngine.EffectKind.COMMIT_TEACH && tr.effect.proposal != null) {
-                    DialogueEngine.Proposal prop = tr.effect.proposal;
-                    try {
-                        long nowMs = System.currentTimeMillis();
-                        MemoryModels.MemorySnapshot cur = repository.loadSnapshot();
-                        MemoryModels.LocationRecord existing = prop.existingLocationId != null
-                                ? cur.findLocation(prop.existingLocationId)
-                                : DialogueEngine.findExactLocation(cur, prop.placeName, prop.parentId);
-                        MemoryModels.LocationRecord saved = existing != null
-                                ? existing
-                                : repository.createLocation(prop.placeName, prop.locationKind, prop.parentId, null);
-                        AssistantPrefs.setActivePlaceId(this, saved.id, nowMs);
-                        stateHolder[0] = DialogueEngine.commitSucceeded(
-                                tr.state, "Saved place \"" + saved.name + "\".", "", saved.id, nowMs).state;
-                        refreshDynamicSections();
-                    } catch (Exception err) {
-                        replyView.setText(err.getMessage());
-                        return;
-                    }
-                } else if (tr.effect.kind == DialogueEngine.EffectKind.COMMIT_REMEMBER && tr.effect.proposal != null) {
-                    DialogueEngine.Proposal prop = tr.effect.proposal;
-                    try {
-                        repository.recordPlacement(
-                                prop.objectName, prop.existingObjectId, null,
-                                prop.locationId, prop.note, "command", null);
-                        stateHolder[0] = DialogueEngine.commitSucceeded(
-                                tr.state, "Saved " + prop.objectName + " at " + prop.locationPath + ".", "", null,
-                                System.currentTimeMillis()).state;
-                        refreshDynamicSections();
-                    } catch (Exception err) {
-                        replyView.setText(err.getMessage());
-                        return;
-                    }
-                }
-                cmdInput.setText("");
-                renderHolder[0].run();
-            });
-        });
-        dialog.show();
-    }
-
     private void launchAssistantRoleChooser() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             RoleManager rm = getSystemService(RoleManager.class);
@@ -765,12 +560,13 @@ public final class MainActivity extends Activity {
         }
         if (!needed.isEmpty()) {
             requestPermissions(needed.toArray(new String[0]), WAKE_PERMISSIONS_REQUEST);
-            return;
+        } else {
+            startWakeServiceNow();
         }
-        startWakeServiceNow();
     }
 
     private void startWakeServiceNow() {
+        if (AssistantPrefs.isOnboardingWakeOffer(this)) finishOnboarding(false);
         Intent intent = new Intent(this, MementoWakeService.class);
         intent.setAction(MementoWakeService.ACTION_START);
         try {
@@ -802,15 +598,19 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == WAKE_PERMISSIONS_REQUEST) {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+        if (requestCode == SETUP_PERMISSIONS_REQUEST) {
+            finishSetupPermissions();
+        } else if (requestCode == WAKE_PERMISSIONS_REQUEST) {
+            boolean microphoneGranted = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED;
+            boolean notificationsGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                    || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+            if (microphoneGranted && notificationsGranted) {
                 startWakeServiceNow();
             } else {
-                Toast.makeText(
-                        this,
-                        "Microphone permission denied. Persistent wake was not started; typed commands still work.",
+                if (AssistantPrefs.isOnboardingWakeOffer(this)) finishOnboarding(false);
+                Toast.makeText(this, "Allow microphone and notifications to enable hands-free wake.",
                         Toast.LENGTH_LONG).show();
-                refreshDynamicSections();
             }
         }
     }

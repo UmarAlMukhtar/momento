@@ -11,6 +11,8 @@ import android.content.SharedPreferences;
  */
 public final class AssistantPrefs {
     private static final String PREFS_NAME = "memento_assistant_prefs";
+    private static final String KEY_ONBOARDING_COMPLETE = "onboarding_complete";
+    private static final String KEY_ONBOARDING_WAKE_OFFER = "onboarding_wake_offer";
     private static final String KEY_WAKE_NAME = "wake_name";
     private static final String KEY_WAKE_NAME_CONFIRMED = "wake_name_confirmed";
     private static final String KEY_PERSISTENT_WAKE_OPTED_IN = "persistent_wake_opted_in";
@@ -43,6 +45,23 @@ public final class AssistantPrefs {
         String stored = prefs(context).getString(KEY_WAKE_NAME, WakeMatcher.DEFAULT_WAKE_NAME);
         String valid = WakeMatcher.sanitizeWakeName(stored);
         return valid.isEmpty() ? WakeMatcher.DEFAULT_WAKE_NAME : valid;
+    }
+
+    public static boolean isOnboardingComplete(Context context) {
+        return prefs(context).getBoolean(KEY_ONBOARDING_COMPLETE, false);
+    }
+
+    public static void completeOnboarding(Context context) {
+        prefs(context).edit().putBoolean(KEY_ONBOARDING_COMPLETE, true)
+                .remove(KEY_ONBOARDING_WAKE_OFFER).apply();
+    }
+
+    static boolean isOnboardingWakeOffer(Context context) {
+        return prefs(context).getBoolean(KEY_ONBOARDING_WAKE_OFFER, false);
+    }
+
+    static void offerOnboardingWake(Context context) {
+        prefs(context).edit().putBoolean(KEY_ONBOARDING_WAKE_OFFER, true).apply();
     }
 
     public static boolean isWakeNameConfirmed(Context context) {

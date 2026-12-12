@@ -19,6 +19,8 @@ import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -106,6 +108,22 @@ public final class MementoWakeService extends Service {
         return serviceRunning;
     }
 
+    static void resumeAfterAbandonedWake(Context context) {
+        if (!isServiceRunning()) return;
+        Intent resume = new Intent(context, MementoWakeService.class);
+        resume.setAction(ACTION_RESUME_AFTER_FOREGROUND);
+        try {
+            context.startService(resume);
+        } catch (IllegalStateException ignored) {
+            // The service may have stopped before the acknowledgement closed.
+        }
+    }
+
+    private void cancelHandoffNotification() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(HANDOFF_NOTIFICATION_ID);
+    }
+
     private static boolean isAnyPauseActive() {
         return userPaused || foregroundPaused || ttsPaused;
     }
@@ -132,6 +150,7 @@ public final class MementoWakeService extends Service {
         wakeName = AssistantPrefs.getWakeName(this);
 
         if (ACTION_STOP.equals(action)) {
+            cancelHandoffNotification();
             AssistantPrefs.setPersistentWakeOptedIn(this, false);
             stopListeningWorker();
             releaseSharedWakeModel();
@@ -154,6 +173,7 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_USER_PAUSE.equals(action)) {
+            cancelHandoffNotification();
             userPaused = true;
             stopListeningWorker();
             publishState("paused", "Persistent listening for \"" + wakeName + "\" is paused.");
@@ -172,6 +192,7 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_PAUSE_FOR_FOREGROUND.equals(action)) {
+            cancelHandoffNotification();
             foregroundPaused = true;
             if (serviceRunning) {
                 stopListeningWorker();
@@ -182,6 +203,7 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_RESUME_AFTER_FOREGROUND.equals(action)) {
+            cancelHandoffNotification();
             foregroundPaused = false;
             if (serviceRunning && !isAnyPauseActive() && !OfflineTtsManager.isTtsEchoSuppressed()) {
                 if (ensureMicPermissionOrStop()) {
@@ -603,85 +625,73 @@ public final class MementoWakeService extends Service {
         publishState("paused", "\"" + detectedWakeName + "\" heard; handing off to Memento.");
         updateForegroundNotification();
 
-        KeyguardManager km = getSystemService(KeyguardManager.class);
-        boolean locked = km != null && km.isKeyguardLocked();
-        String utterance = handoffUtterance == null ? "" : handoffUtterance.trim();
+        new Handler(Looper.getMainLooper()).post(
+                () -> openWakeSession(detectedWakeName, handoffUtterance, wakeDetectedElapsedMs));
+    }
 
-        if (locked) {
-            Intent lockIntent = new Intent(this, LockAckActivity.class);
-            lockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            lockIntent.putExtra(AssistantPrefs.EXTRA_SOURCE, "wake_service");
-            lockIntent.putExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, wakeDetectedElapsedMs);
-            if (!utterance.isEmpty()) {
-                lockIntent.putExtra(AssistantPrefs.EXTRA_UTTERANCE, utterance);
-            }
-            try {
-                startActivity(lockIntent);
-            } catch (RuntimeException balRestricted) {
-                postHandoffNotification(
-                        detectedWakeName + " heard you (locked)",
-                        "Tap to unlock your phone and open Memento.",
-                        lockIntent);
-                publishState(
-                        "restricted",
-                        "Phone is locked and Android restricted background activity launch; tap the notification to unlock.");
-            }
+    private void openWakeSession(String detectedWakeName, String handoffUtterance, long wakeDetectedElapsedMs) {
+        if (!serviceRunning || userPaused || !foregroundPaused) return;
+        if (!AssistantPrefs.isOnboardingComplete(this)) {
+            resumeAfterAbandonedWake(this);
             return;
         }
 
-        // Unlocked: prefer real role-mediated VoiceInteractionService.showSession when available.
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        boolean locked = km != null && km.isKeyguardLocked();
         Bundle sessionArgs = new Bundle();
         sessionArgs.putString(AssistantPrefs.EXTRA_SOURCE, "wake_service");
         sessionArgs.putLong(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, wakeDetectedElapsedMs);
-        if (!utterance.isEmpty()) {
-            sessionArgs.putString(AssistantPrefs.EXTRA_UTTERANCE, utterance);
+        if (!locked && handoffUtterance != null && !handoffUtterance.trim().isEmpty()) {
+            sessionArgs.putString(AssistantPrefs.EXTRA_UTTERANCE, handoffUtterance.trim());
         }
-        if (MementoVoiceInteractionService.requestShowSession(sessionArgs, 0)) {
-            return;
-        }
+        if (!locked && MainActivity.tryOpenForegroundWake(sessionArgs)) return;
+        if (MementoVoiceInteractionService.requestShowSession(sessionArgs, 0)) return;
 
-        // Fallback: authorized foreground handoff to MainActivity.
-        Intent launch = new Intent(this, MainActivity.class);
-        launch.setAction(AssistantPrefs.ACTION_WAKE_LAUNCH);
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        launch.putExtra(AssistantPrefs.EXTRA_UNLOCKED, true);
-        launch.putExtra(AssistantPrefs.EXTRA_SOURCE, "wake_service");
-        launch.putExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, wakeDetectedElapsedMs);
-        if (!utterance.isEmpty()) {
-            launch.putExtra(AssistantPrefs.EXTRA_UTTERANCE, utterance);
-        }
-        try {
-            startActivity(launch);
-        } catch (RuntimeException balRestricted) {
-            postHandoffNotification(
-                    detectedWakeName + " heard you",
-                    "Tap to open Memento's offline assistant.",
-                    launch);
-            publishState(
-                    "restricted",
-                    "Android restricted background activity launch; tap the notification to open Memento or set Memento as default Assistant.");
+        // A foreground service can be denied a background activity start without an
+        // exception. An explicit notification tap gives a consistent fallback.
+        Intent launch = new Intent(this, locked ? LockAckActivity.class : AssistantActivity.class);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        sessionArgs.remove(AssistantPrefs.EXTRA_UTTERANCE);
+        launch.putExtras(sessionArgs);
+        boolean posted = postHandoffNotification(
+                detectedWakeName + " heard you",
+                locked ? "Tap to unlock and open Memento." : "Tap to open Memento.",
+                launch);
+        if (posted) {
+            publishState("restricted", "Tap the notification to open Memento.");
+        } else {
+            // Leave the service responsive if notifications were revoked.
+            resumeAfterAbandonedWake(this);
         }
     }
 
-    private void postHandoffNotification(String title, String body, Intent targetIntent) {
+    private boolean postHandoffNotification(String title, String body, Intent targetIntent) {
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm == null) return;
+        if (nm == null || !nm.areNotificationsEnabled()) return false;
+        NotificationChannel channel = nm.getNotificationChannel(HANDOFF_CHANNEL_ID);
+        if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
         PendingIntent pi = PendingIntent.getActivity(
                 this,
                 4310,
                 targetIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Intent resume = new Intent(this, MementoWakeService.class);
+        resume.setAction(ACTION_RESUME_AFTER_FOREGROUND);
+        PendingIntent resumeOnDismiss = PendingIntent.getService(
+                this, 4311, resume, PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder builder = new Notification.Builder(this, HANDOFF_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
-                .setContentIntent(pi);
+                .setContentIntent(pi)
+                .setDeleteIntent(resumeOnDismiss);
         try {
             nm.notify(HANDOFF_NOTIFICATION_ID, builder.build());
+            return true;
         } catch (SecurityException ignored) {
-            // POST_NOTIFICATIONS not granted; status already reports the limit.
+            return false;
         }
     }
 
@@ -854,6 +864,7 @@ public final class MementoWakeService extends Service {
 
     @Override
     public void onDestroy() {
+        cancelHandoffNotification();
         stopListeningWorker();
         if (screenReceiver != null) {
             try {

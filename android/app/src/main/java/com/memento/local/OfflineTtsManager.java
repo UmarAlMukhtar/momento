@@ -67,38 +67,20 @@ public final class OfflineTtsManager {
         }
 
         Voice offlineVoice = findOfflineEnglishVoice();
-        if (offlineVoice != null) {
-            tts.setVoice(offlineVoice);
-            ready = true;
-            detail = "Offline voice (" + offlineVoice.getLocale().toLanguageTag() + ") ready; network voices disabled.";
-        } else {
-            int langResult = tts.isLanguageAvailable(Locale.UK);
-            if (langResult == TextToSpeech.LANG_AVAILABLE
-                    || langResult == TextToSpeech.LANG_COUNTRY_AVAILABLE
-                    || langResult == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE) {
-                tts.setLanguage(Locale.UK);
-                Voice current = tts.getVoice();
-                if (current == null || !current.isNetworkConnectionRequired()) {
-                    ready = true;
-                    detail = "Offline English (en-GB) voice ready; network voices disabled.";
-                } else {
-                    ready = false;
-                    detail = "Only a network TTS voice was reported; Memento keeps TTS silent and shows text instead.";
-                }
-            } else {
-                ready = false;
-                detail = "No installed offline English TTS voice found; visual prompts remain active.";
-            }
-        }
+        ready = offlineVoice != null && tts.setVoice(offlineVoice) == TextToSpeech.SUCCESS;
+        detail = ready
+                ? "Offline voice (" + offlineVoice.getLocale().toLanguageTag() + ") ready."
+                : "Install an offline English voice in Android settings to hear replies.";
 
         if (ready) {
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override
                 public void onStart(String utteranceId) {
-                    markGlobalTtsStart();
-                    speaking = true;
-                    activeUtteranceId = utteranceId == null ? "" : utteranceId;
-                    mainHandler.post(() -> listener.onTtsStart(activeUtteranceId));
+                    mainHandler.post(() -> {
+                        if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
+                            listener.onTtsStart(utteranceId);
+                        }
+                    });
                 }
 
                 @Override
@@ -121,11 +103,13 @@ public final class OfflineTtsManager {
     }
 
     private void finishUtterance(String utteranceId) {
-        speaking = false;
-        String id = utteranceId == null ? "" : utteranceId;
-        activeUtteranceId = "";
-        markGlobalTtsEnd();
-        mainHandler.post(() -> listener.onTtsDone(id));
+        mainHandler.post(() -> {
+            if (utteranceId == null || !utteranceId.equals(activeUtteranceId)) return;
+            speaking = false;
+            activeUtteranceId = "";
+            markGlobalTtsEnd();
+            listener.onTtsDone(utteranceId);
+        });
     }
 
     private void markGlobalTtsStart() {

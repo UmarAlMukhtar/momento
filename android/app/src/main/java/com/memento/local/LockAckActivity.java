@@ -24,13 +24,13 @@ import android.widget.TextView;
  * object, and never attempts to bypass Android's keyguard.
  *
  * Only after KeyguardManager.requestDismissKeyguard reports onDismissSucceeded
- * does it launch MainActivity with EXTRA_UNLOCKED=true.
+ * does it open the assistant viewfinder.
  */
 public final class LockAckActivity extends Activity {
-    private String pendingUtterance = "";
     private String pendingSource = "wake_service";
     private long pendingWakeElapsedMs = -1L;
     private boolean unlockRequested;
+    private boolean forwarded;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,9 +59,7 @@ public final class LockAckActivity extends Activity {
 
     private void extractLaunchExtras(Intent intent) {
         if (intent == null) return;
-        String utterance = intent.getStringExtra(AssistantPrefs.EXTRA_UTTERANCE);
         String source = intent.getStringExtra(AssistantPrefs.EXTRA_SOURCE);
-        pendingUtterance = utterance == null ? "" : utterance.trim();
         pendingSource = (source == null || source.trim().isEmpty()) ? "wake_service" : source.trim();
         pendingWakeElapsedMs = intent.getLongExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, -1L);
     }
@@ -170,21 +168,19 @@ public final class LockAckActivity extends Activity {
     private void forwardUnlocked() {
         KeyguardManager km = getSystemService(KeyguardManager.class);
         if (km != null && km.isKeyguardLocked()) {
-            // Defensive double-check: never open MainActivity while still locked.
+            // Defensive double-check: never open the viewfinder while locked.
             return;
         }
-        Intent launch = new Intent(this, MainActivity.class);
-        launch.setAction(AssistantPrefs.ACTION_WAKE_LAUNCH);
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        boolean setupComplete = AssistantPrefs.isOnboardingComplete(this);
+        Intent launch = new Intent(this, setupComplete ? AssistantActivity.class : MainActivity.class);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         launch.putExtra(AssistantPrefs.EXTRA_UNLOCKED, true);
         launch.putExtra(AssistantPrefs.EXTRA_SOURCE, pendingSource);
         if (pendingWakeElapsedMs > 0L) {
             launch.putExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, pendingWakeElapsedMs);
         }
-        if (!pendingUtterance.isEmpty()) {
-            launch.putExtra(AssistantPrefs.EXTRA_UTTERANCE, pendingUtterance);
-        }
         startActivity(launch);
+        forwarded = true;
         finish();
     }
 
@@ -192,4 +188,10 @@ public final class LockAckActivity extends Activity {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
     }
+    @Override
+    protected void onDestroy() {
+        if (isFinishing() && !forwarded) MementoWakeService.resumeAfterAbandonedWake(this);
+        super.onDestroy();
+    }
+
 }
