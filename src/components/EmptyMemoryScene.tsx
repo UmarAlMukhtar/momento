@@ -25,7 +25,7 @@ export function EmptyMemoryScene({ compact = false }: { compact?: boolean }) {
         }
       >
         <img
-          src="/images/wood-keys-detail.webp"
+          src={`${import.meta.env.BASE_URL}images/wood-keys-detail.webp`}
           alt={
             compact
               ? ""

@@ -323,23 +323,33 @@
     transform-origin: top left;
   }
 
-  .desktop-hero-note {
-    position: absolute;
-    inset-inline: 0;
-    bottom: 1.15rem;
-    z-index: 3;
-    text-align: center;
-    font-size: 0.66rem;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: rgba(244, 239, 230, 0.55);
-  }
-
   @media (max-width: 1023px) {
     .desktop-hero-stage {
       --plate-width: 440px;
       --phone-ui-scale: 0.598;
       min-height: 620px;
+    }
+  }
+
+  @media (max-width: 767px) {
+    .landing-scrim {
+      background:
+        linear-gradient(180deg, rgba(23, 19, 16, 0.66), rgba(23, 19, 16, 0.48) 43%, #171310 100%),
+        linear-gradient(90deg, rgba(23, 19, 16, 0.45), transparent 80%);
+    }
+
+    .desktop-hero-stage {
+      --plate-width: 312px;
+      --phone-ui-scale: 0.424;
+      min-height: clamp(410px, 94vw, 476px);
+    }
+  }
+
+  @media (min-width: 768px) and (max-width: 899px) {
+    .desktop-hero-stage {
+      --plate-width: 370px;
+      --phone-ui-scale: 0.503;
+      min-height: 530px;
     }
   }
 
@@ -350,6 +360,14 @@
       min-height: 700px;
     }
   }
+  @media (min-width: 768px) and (max-height: 760px) {
+    .desktop-hero-stage {
+      --plate-width: 355px;
+      --phone-ui-scale: 0.482;
+      min-height: 470px;
+    }
+  }
+
 }
 
 dialog::backdrop {

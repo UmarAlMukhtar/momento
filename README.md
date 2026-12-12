@@ -2,6 +2,8 @@
 
 Memento helps you remember where you left everyday objects. Use voice or text to teach **Nova** a place, save an item there, and ask about it later. Built for TechX CogniCraft 2026.
 
+[Download the Android preview](https://github.com/UmarAlMukhtar/momento/releases/download/v2.0.0-preview.1/Memento-Android-2.0.0.apk) · [Release notes and checksum](https://github.com/UmarAlMukhtar/momento/releases/tag/v2.0.0-preview.1)
+
 ![Demo preview showing keys on a study table and the time of the saved placement](screenshots/memento-preview.jpg)
 
 ## Try it with your keys
@@ -34,33 +36,22 @@ Android memories and confirmed photos live in app-private storage. The Android m
 
 If an earlier Android installation has WebView records, the native app offers a one-time import with consent. An in-place update requires the signing key used by the existing installation.
 
-## Browser companion
+## Download website
 
-The repository also includes a React and TypeScript web app. It keeps a separate library in the current browser's IndexedDB. On desktop, open the [product page preview](screenshots/caro-landing-1440.png) or go directly to `/app`. On narrow screens the product page opens the app automatically. Typed commands and optional camera stills work without a speech server. The browser privacy screen can export a JSON copy. Memento does not encrypt the browser database or import exported JSON. Clearing the site's browser data removes its local records.
+The site presents Memento on one responsive page. The two actions open this repository and download the signed Android preview from GitHub Releases. The page does not access the camera, microphone, or browser memory library.
 
-With Node.js 20 or newer installed, run the following from the repository root.
+Use Node.js 20 or newer to run it locally.
 
 ```bash
 npm ci
 npm run dev -- --host 127.0.0.1
 ```
 
-Open <http://127.0.0.1:3000/app>. For a production build, run `npm run build` and serve `dist/` with `node serve.mjs`.
+Open <http://127.0.0.1:3000/>. For a static deployment, run `npm run build` and serve the contents of `dist/`. To preview the build locally, run `node serve.mjs` and open <http://127.0.0.1:8080/>.
 
-For browser voice, install the optional Python 3.12 dependencies and pass an existing local faster-whisper-base model directory to the loopback server.
+## Checks and project history
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r requirements-voice.txt
-npm run build
-python3 local_voice_server.py --model-dir /path/to/faster-whisper-base --port 8080
-```
-
-Open <http://127.0.0.1:8080/app>. The server handles short audio clips in memory. It requires the local model files and does not persist audio or transcripts.
-
-## Checks and documentation
-
-- Run `npm test` and `npm run build` for the web engine and production build. With the optional voice dependencies installed, run `npm run test:python` for the loopback endpoint and decoder.
-- Browser acceptance scripts live in `scripts/`. Camera and microphone browser tests use synthetic inputs. See the [browser development notes](DEVELOPMENT.md).
-- See the [browser architecture](architecture.md), [design notes](DESIGN.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+- Run the [Android build and unit tests](android/README.md) from the Android project directory.
+- Run `npm test` and `npm run build` from the repository root for the TypeScript tests and website build.
+- The [earlier browser prototype](https://github.com/UmarAlMukhtar/momento/tree/5f55c9f) includes its own IndexedDB library, camera capture and optional loopback speech server. Its development notes and browser acceptance scripts describe that version.
+- See the [third-party notices](THIRD_PARTY_NOTICES.md) for the offline model and speech libraries.

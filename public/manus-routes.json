@@ -1,13 +1,5 @@
 {
   "routes": [
-    { "path": "/", "title": "Memento" },
-    { "path": "/teach", "title": "Teach a place" },
-    { "path": "/remember", "title": "Remember an object" },
-    { "path": "/recall", "title": "Recall" },
-    { "path": "/library", "title": "Memory Library" },
-    { "path": "/library/locations/:locationId", "title": "Location" },
-    { "path": "/library/objects/:objectId", "title": "Object history" },
-    { "path": "/privacy", "title": "Privacy Centre" },
-    { "path": "/command", "title": "Command" }
+    { "path": "/", "title": "Memento for Android" }
   ]
 }

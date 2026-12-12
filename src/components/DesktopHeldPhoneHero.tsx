@@ -66,7 +66,7 @@ function PhoneScreen() {
 }
 
 /**
- * Desktop-only hero. The photographic plate, hand and smoky grid are an
+ * Responsive hero. The photographic plate, hand and smoky grid are an
  * original generated composition; the Memento screen is real HTML placed
  * inside its measured screen rectangle, so it cannot drift from the app.
  */
@@ -76,9 +76,9 @@ export function DesktopHeldPhoneHero() {
       <div className="desktop-hero-grid" aria-hidden="true" />
       <div className="desktop-hero-smoke" aria-hidden="true" />
       <div className="desktop-hero-glass" aria-hidden="true" />
-      <div className="desktop-phone">
+      <div className="desktop-phone" aria-hidden="true">
         <img
-          src="/images/aerium-held-phone.webp"
+          src={`${import.meta.env.BASE_URL}images/aerium-held-phone.webp`}
           alt=""
           width="700"
           height="1540"
@@ -91,7 +91,6 @@ export function DesktopHeldPhoneHero() {
           </div>
         </div>
       </div>
-      <p className="desktop-hero-note">Illustrative interface · no personal data</p>
     </div>
   );
 }
