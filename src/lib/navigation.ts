@@ -11,7 +11,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 
 export type RecallPrefill = { query: string };
 export type RememberPrefill = { objectName?: string; locationId?: string };
-export type TeachPrefill = { name?: string; parentId?: string };
+export type TeachPrefill = { name?: string; parentId?: string; guided?: boolean };
 export type ObjectView = { objectId: string };
 export type LocationView = { locationId: string };
 
@@ -39,6 +39,9 @@ export const teachLink = (prefill: TeachPrefill = {}): LinkTarget => ({
   to: "/app/teach",
   state: { teach: prefill },
 });
+
+/** A deliberate primary Teach action; direct /app/teach never has this state. */
+export const guidedTeachLink = (): LinkTarget => teachLink({ guided: true });
 
 export const objectLink = (objectId: string): LinkTarget => ({
   to: "/app/library/object",

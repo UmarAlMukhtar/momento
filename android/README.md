@@ -7,7 +7,7 @@ This directory is a complete Gradle Android project that packages the production
 | Item | Value |
 | --- | --- |
 | Application ID | `com.memento.local` |
-| Version | `1.0.0` (versionCode 1) |
+| Version | `1.1.0` (versionCode 2) |
 | Minimum / target SDK | 26 / 34 |
 | Language | Java 17 |
 | Android Gradle Plugin | 8.7.3 |
@@ -64,14 +64,14 @@ The manifest requests `android.permission.CAMERA` and `android.permission.RECORD
 
 ### Camera permission
 
-The web camera remains off until the user taps **Add a photo** (or **Add a cover photo** in a place's details). At that point `WebChromeClient.onPermissionRequest` accepts only:
+The web camera remains off until the user taps **Add a photo**, **Add a cover photo** in a place's details, or a primary **Teach a place** action that opens the guided session. At that point `WebChromeClient.onPermissionRequest` accepts only:
 
 - origin exactly `https://appassets.androidplatform.net` (no other host or scheme), and
 - exactly one requested resource: `RESOURCE_VIDEO_CAPTURE`.
 
 Any request for audio, both audio and video, another resource, another origin or a malformed origin is denied as a whole. The Android runtime `CAMERA` permission is requested only when that valid browser request arrives, not at launch. Granting the runtime permission grants only the video-capture browser resource; denying it denies the browser request and leaves the web app's typed/text fallback usable.
 
-The shutdown hook is in `onStop`, not `onPause`: an Android runtime permission sheet only pauses the activity, and dispatching `pagehide` there would invalidate the pending camera request before the user answers. Real backgrounding still reaches `onStop`, dispatches `pagehide`, pauses the WebView and stops any live track. The web overlay also stops on capture, Close, Text only, Escape, visibility change and track end. On resume the camera does not restart automatically.
+The guided session requests video first. Only after the camera settles does it ask the voice bridge to start, so first-use Android CAMERA and RECORD_AUDIO sheets are sequential and the session is not dismissed while either sheet is open. Cancelling or leaving while RECORD_AUDIO is pending marks the request cancelled, so a later grant does not start a microphone after the session has ended. The shutdown hook is in `onStop`, not `onPause`: an Android runtime permission sheet only pauses the activity, and dispatching `pagehide` there would invalidate the pending camera request before the user answers. Real backgrounding still reaches `onStop`, dispatches `pagehide`, pauses the WebView and stops any live track. The web overlay also stops on capture, Close, Text only, Escape, visibility change and track end. On resume the camera does not restart automatically.
 
 ### Back
 
@@ -86,7 +86,7 @@ Speak is explicit and offline. The bridge exposes only `checkSupport`, `startLis
 3. If native English is unavailable, or native recognition reports a language error, Memento uses the bundled Vosk small English (US acoustic) model. `en-GB` therefore uses an English acoustic fallback, labelled as such in the UI.
 4. If the bundled model cannot load, the web app shows the error and typed commands remain usable.
 
-The 68 MB uncompressed Vosk model (`vosk-model-small-en-us-0.15`, 14 files) is copied once from APK assets into the app's private files directory. `com.alphacephei:vosk-android:0.3.75` and `net.java.dev.jna:jna:5.18.1` provide the engine; all are Apache-2.0 (JNA is dual Apache-2.0/LGPL-2.1). See `THIRD_PARTY_NOTICES.md`. Audio is processed in memory by `SpeechService`; Memento does not write audio to disk or send it anywhere. The 15-second limit, Stop, Cancel, Back, true backgrounding and activity destruction all stop and release the service. The transcript is editable text and still needs the ordinary Run and confirmation flow.
+The 68 MB uncompressed Vosk model (`vosk-model-small-en-us-0.15`, 14 files) is copied once from APK assets into the app's private files directory. `com.alphacephei:vosk-android:0.3.75` and `net.java.dev.jna:jna:5.18.1` provide the engine; all are Apache-2.0 (JNA is dual Apache-2.0/LGPL-2.1). See `THIRD_PARTY_NOTICES.md`. Audio is processed in memory by `SpeechService`; Memento does not write audio to disk or send it anywhere. The 15-second limit, Stop, Cancel, Back, true backgrounding and activity destruction all stop and release the service. In the guided Teach session, the transcript is parsed only as an editable place-name suggestion; it never executes a command or saves a place. The transcript is editable text and still needs the ordinary Run and confirmation flow in the command box.
 
 ## Verification performed
 
@@ -96,7 +96,7 @@ Static checks performed:
 
 - `assembleDebug` completed successfully with JDK 17, AGP 8.7.3 and SDK 34.
 - `apksigner verify --print-certs` reports a valid APK Signature Scheme v2 signature and one `Android Debug` signer.
-- `aapt dump badging` reports package `com.memento.local`, versionName `1.0.0`, minSdk 26, targetSdk 34 and launchable activity `com.memento.local.MainActivity`.
+- `aapt dump badging` reports package `com.memento.local`, versionName `1.1.0`, minSdk 26, targetSdk 34 and launchable activity `com.memento.local.MainActivity`.
 - `aapt dump permissions` reports `android.permission.CAMERA` and `android.permission.RECORD_AUDIO`; there is no `INTERNET` permission.
 - The APK contains `assets/www/index.html`, the production JS/CSS, favicon, both bundled WebP scenes and the Vosk model directory.
 - `:app:testDebugUnitTest` passes the asset-route regression tests for the slash-stripped `/app` path.

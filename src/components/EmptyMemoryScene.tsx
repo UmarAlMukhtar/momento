@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { CommandIcon, MapPinIcon } from "./Icons";
+import { guidedTeachLink } from "../lib/navigation";
 
 const COPY = "Teach a place to save your first object.";
 
@@ -71,7 +72,7 @@ export function EmptyMemoryScene({ compact = false }: { compact?: boolean }) {
               </>
             ) : (
               <>
-                <Link to="/app/teach" className="btn-primary">
+                <Link {...guidedTeachLink()} className="btn-primary">
                   <MapPinIcon className="h-4 w-4" />
                   Teach a place
                 </Link>

@@ -5,7 +5,7 @@ import { PageHeader } from "../components/Fields";
 import { ArrowRightIcon, BoxIcon, LayersIcon, SearchIcon } from "../components/Icons";
 import { latestPhotoAtPlace, locationPath, objectPlacements, parentPath } from "../engine/locations";
 import { searchMemories } from "../engine/search";
-import { locationLink, objectLink } from "../lib/navigation";
+import { guidedTeachLink, locationLink, objectLink } from "../lib/navigation";
 import { formatRelative } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
@@ -194,7 +194,7 @@ export function Library() {
               title={searching ? "No places match that search" : "No places taught yet"}
               action={
                 !searching ? (
-                  <Link to="/app/teach" className="btn-primary">
+                  <Link {...guidedTeachLink()} className="btn-primary">
                     Teach a place
                   </Link>
                 ) : (

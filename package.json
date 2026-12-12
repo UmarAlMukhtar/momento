@@ -1,7 +1,7 @@
 {
   "name": "memento",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "Privacy-first spatial memory assistant. Remember your world. Without recording your life.",
   "scripts": {
@@ -15,7 +15,8 @@
     "test:voice": "node scripts/voice-acceptance.mjs",
     "test:responsive": "node scripts/responsive-acceptance.mjs",
     "test:mobile": "node scripts/mobile-design-acceptance.mjs",
-    "test:python": "python3 -m unittest discover -s tests -v"
+    "test:python": "python3 -m unittest discover -s tests -v",
+    "test:teach": "node scripts/teach-acceptance.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

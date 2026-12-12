@@ -185,10 +185,11 @@ export function Privacy() {
             <h2 className="font-display text-xl text-ink">Optional photo context, on your terms</h2>
             <p className="muted mt-2">
               The camera is off by default and is never opened in the background. It starts only
-              after you tap “Add a photo” on the Remember form or “Add a cover photo” on an existing
-              place. You see the live preview, take one still, and can retake or cancel before
-              choosing “Use this photo.” Every camera track is stopped as soon as the still is
-              taken, and also on cancel, error, tab hiding, navigation, or leaving the page.
+              after you tap “Add a photo” on the Remember form, “Add a cover photo” on an existing
+              place, or a primary “Teach a place” action that opens the guided session. You see the
+              live preview, take one still, and can retake or cancel before choosing “Use this
+              photo.” Every camera track is stopped as soon as the still is taken, and also on
+              cancel, error, tab hiding, navigation, or leaving the page.
             </p>
             <p className="muted mt-3">
               A placement photo is stored only if you tap “Use this photo” and then confirm the
@@ -209,8 +210,8 @@ export function Privacy() {
             </p>
             <p className="muted mt-3">
               Camera access needs a browser with camera support and a secure page (HTTPS or
-              localhost). If it is unavailable or permission is refused, the text form still works
-              and no photo is stored. The JSON export includes any placement photos and place covers
+              localhost). If it is unavailable or permission is refused, the text form still works,
+              the guided session continues with voice or typing, and no photo is stored. The JSON export includes any placement photos and place covers
               you confirmed.
             </p>
           </div>
@@ -226,9 +227,11 @@ export function Privacy() {
             <h2 className="font-display text-xl text-ink">Optional voice, processed on this device</h2>
             <p className="muted mt-2">
               Voice commands are off by default and start only after you tap “Speak a command” in
-              the command box. Recording is capped at 15 seconds; there is no always-listening mode
-              and no microphone access before that tap. Every microphone track is stopped on stop,
-              timeout, cancel, error, tab hiding, navigation, or leaving the page.
+              the command box, or start the guided “Teach with camera and voice” session. Recording is capped at 15 seconds; there is no always-listening mode
+              and no microphone access before that tap. In the guided Teach session, the camera is
+              requested first and the microphone only after the camera settles and the offline
+              engine reports ready. Every microphone track is stopped on stop, timeout, cancel,
+              error, tab hiding, navigation, or leaving the page.
             </p>
             <p className="muted mt-3">
               Audio is sent only to the optional loopback runner on this same computer at
@@ -247,9 +250,14 @@ export function Privacy() {
               Memento; the editable transcript still needs your separate Run and confirmation.
             </p>
             <p className="muted mt-3">
-              The transcript is placed in the ordinary command box as editable text. It is never
-              run or saved automatically: you review or edit it, press Run, and use the existing
-              confirmation dialog. A spoken Remember command can also include the optional photo
+              In the guided Teach session, speech is treated only as a place-name suggestion. “This
+              is my bedroom” becomes the editable suggestion “Bedroom”; it is never executed as a
+              command, never takes a photo by itself and never saves a place. “Bedroom” and “Study
+              Table” work as names. The session offers Stop, Retry, Camera off, Type instead and
+              Cancel/Back, and releases both sensors when it closes or the app is hidden. Outside
+              that session, a voice transcript is placed in the ordinary command box as editable
+              text. It is never run or saved automatically: you review or edit it, press Run, and
+              use the existing confirmation dialog. A spoken Remember command can also include the optional photo
               context; one confirmation saves the placement, text and photo together. If the local
               runner or model is unavailable, or microphone permission is refused, typed commands
               keep working. The voice runner does not store your memories; places, objects,

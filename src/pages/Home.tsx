@@ -9,7 +9,7 @@ import {
 import { EmptyMemoryScene } from "../components/EmptyMemoryScene";
 import type { MemoryData, ObjectRecord, Placement } from "../engine/types";
 import { locationPath } from "../engine/locations";
-import { objectLink } from "../lib/navigation";
+import { guidedTeachLink, objectLink } from "../lib/navigation";
 import { formatRelative } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
@@ -145,7 +145,7 @@ export function Home() {
 
           <div className="flex items-center justify-between border-t border-white/10 pt-4">
             <Link
-              to="/app/teach"
+              {...guidedTeachLink()}
               className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-ink-soft hover:text-ink"
             >
               <MapPinIcon className="h-4 w-4" />

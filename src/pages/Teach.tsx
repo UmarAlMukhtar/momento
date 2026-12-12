@@ -1,11 +1,12 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Dialog } from "../components/Dialog";
 import { EmptyState, InlineMessage } from "../components/EmptyState";
 import { Field, PageHeader } from "../components/Fields";
-import { LayersIcon, MapPinIcon, PencilIcon, TrashIcon } from "../components/Icons";
+import { CameraIcon, LayersIcon, MapPinIcon, PencilIcon, TrashIcon } from "../components/Icons";
 import { LocationSelect } from "../components/LocationSelect";
+import { TeachSession } from "../components/TeachSession";
 import { descendantIds, flattenLocations } from "../engine/locations";
 import { inferLocationKind } from "../engine/parser";
 import { LOCATION_KINDS, locationKindLabel, type Location, type LocationKind } from "../engine/types";
@@ -24,6 +25,12 @@ export function Teach() {
   const [parentId, setParentId] = useState(prefill?.parentId ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sessionOpen, setSessionOpen] = useState(Boolean(prefill?.guided));
+  const launcherRef = useRef<HTMLButtonElement | null>(null);
+  const closeSession = useCallback(() => {
+    setSessionOpen(false);
+    window.requestAnimationFrame(() => launcherRef.current?.focus());
+  }, []);
 
   const [renaming, setRenaming] = useState<Location | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -107,6 +114,29 @@ export function Teach() {
           description="Start with a room. Then add the furniture and containers inside it. Nesting places makes recall more precise."
         />
 
+        <section className="card mb-5 p-5 sm:p-6" aria-labelledby="guided-teach-heading">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 id="guided-teach-heading" className="font-display text-xl font-medium tracking-[-0.04em]">
+                Camera + voice
+              </h2>
+              <p className="mt-1 max-w-[36ch] text-sm text-ink-muted">
+                One guided session for this place’s name. The camera and microphone stay off until you start.
+              </p>
+            </div>
+            <button
+              ref={launcherRef}
+              type="button"
+              className="btn-primary min-h-12 shrink-0"
+              onClick={() => setSessionOpen(true)}
+            >
+              <CameraIcon className="h-4 w-4" />
+              Teach with camera and voice
+            </button>
+          </div>
+        </section>
+
+        <h2 className="section-title mb-3">Or add the details manually</h2>
         <form onSubmit={handleSubmit} className="card space-y-5 p-5 sm:p-6" noValidate>
           <Field
             label="What is this place called?"
@@ -303,6 +333,8 @@ export function Teach() {
         onConfirm={handleDelete}
         onClose={() => setDeleting(null)}
       />
+
+      {sessionOpen ? <TeachSession onClose={closeSession} /> : null}
     </div>
   );
 }

@@ -118,7 +118,7 @@ Focus is a visible 3 px `#F0A06D` outline with 3 px offset. `prefers-reduced-mot
 
 ## Workflows
 
-**Teach** keeps the hierarchical place form and its visible parent context. **Remember** orders object and place first, then optional camera photo, note and aliases, then Review placement. The camera stays off until **Add a photo**; the live preview and captured review use the same framing, with Stop, Shutter, Use, Retake and Cancel. Tracks stop on capture, cancel, error, navigation, tab hide, page hide and unmount.
+**Teach** keeps the hierarchical place form and its visible parent context. A primary action labelled **Teach a place** enters a one-shot guided session through router state; the neutral Teach tab and direct `/app/teach` stay sensor-off and keep the manual form plus a clear **Teach with camera and voice** launcher. The guided overlay opens the real portrait viewfinder first, then arms the existing local or Android on-device name recognizer. It has one large microphone, a 15-second bound, Stop/Retry, separate Camera off, Type instead, optional shutter/review/Use cover, and a visible Review place / Save place confirmation. The microphone pulses only while recognition is actually listening and the pulse becomes static under reduced motion. Camera denial continues with voice or typing; microphone denial continues with camera and typing; both unavailable leaves typing. Hide, Back, Cancel and unmount release both sensors and invalidate late events. Speech is parsed only as an editable place-name suggestion and never executes a command or saves automatically. **Remember** orders object and place first, then optional camera photo, note and aliases, then Review placement. The camera stays off until **Add a photo**; the live preview and captured review use the same framing, with Stop, Shutter, Use, Retake and Cancel. Tracks stop on capture, cancel, error, navigation, tab hide, page hide and unmount.
 
 **Recall** puts the answer before help. The answer shows the confirmed place, time, provenance, uncertainty notice and any real photo labelled **User-confirmed photo** with “not object recognition” and “not a live or present-day view”.
 
@@ -154,9 +154,9 @@ The optional camera is now a fixed, full-screen portal over the form rather than
 
 | State | What the user sees | What is stored |
 | --- | --- | --- |
-| Closed | An optional camera row and **Add a photo** | Nothing |
+| Closed | An optional camera row and **Add a photo**, or the primary guided **Teach a place** action | Nothing |
 | Requesting | Dark screen, “Waiting for camera permission…” and **Cancel camera** | Nothing |
-| Live | Portrait preview, centred “Frame the spot”, subtle corner and centre guides, dark bar with **Text only**, **Cancel camera** and one ember shutter | Nothing |
+| Live | Portrait preview, centred “Frame the spot”, subtle corner and centre guides, dark bar with **Text only**, **Cancel camera** and one ember shutter. The guided Teach session adds a large microphone, editable name, **Camera off** and **Type instead** | Nothing |
 | Review | The captured still, “Review photo”, **Retake**, **Use this photo**, **Cancel and keep text only** | A page-memory draft only |
 | Confirmed placement | The normal review dialog shows the chosen still | A bounded JPEG inside the confirmed placement |
 

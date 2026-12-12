@@ -87,6 +87,7 @@ public final class MainActivity extends Activity {
     private boolean speechListening;
     private boolean speechCancelled;
     private boolean awaitingMicPermission;
+    private boolean micPermissionCancelled;
     private String preferredEngine = ENGINE_NATIVE;
 
     private Model voskModel;
@@ -279,11 +280,13 @@ public final class MainActivity extends Activity {
 
         if (requestCode == MIC_PERMISSION_REQUEST) {
             awaitingMicPermission = false;
+            boolean cancelled = micPermissionCancelled;
+            micPermissionCancelled = false;
             boolean granted = grantResults.length == 1
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (granted) {
+            if (granted && !cancelled) {
                 startSelectedEngine();
-            } else {
+            } else if (!granted && !cancelled) {
                 voiceCallback("error", "permission",
                         "Microphone permission was not granted. Nothing was recorded; typed commands still work.", null);
             }
@@ -466,6 +469,7 @@ public final class MainActivity extends Activity {
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             awaitingMicPermission = true;
+            micPermissionCancelled = false;
             voiceCallback("requesting", null, "Waiting for microphone permission…", null);
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION_REQUEST);
             return;
@@ -849,6 +853,10 @@ public final class MainActivity extends Activity {
 
     private void stopSpeech() {
         speechHandler.removeCallbacks(speechTimeout);
+        if (awaitingMicPermission) {
+            cancelSpeech();
+            return;
+        }
         if (voskPreparing) {
             cancelSpeech();
             return;
@@ -871,6 +879,12 @@ public final class MainActivity extends Activity {
     }
 
     private void cancelSpeech() {
+        if (awaitingMicPermission) {
+            awaitingMicPermission = false;
+            micPermissionCancelled = true;
+            voiceCallback("cancelled", null, "Voice stopped. Nothing was saved; typed commands still work.", null);
+            return;
+        }
         if (voskPreparing) {
             voskCancelled = true;
             voskPreparing = false;
@@ -969,6 +983,7 @@ public final class MainActivity extends Activity {
         }
         awaitingCameraPermission = false;
         awaitingMicPermission = false;
+        micPermissionCancelled = false;
         speechCancelled = true;
         voskCancelled = true;
         if (voskPrepareThread != null) voskPrepareThread.interrupt();

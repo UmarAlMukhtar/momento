@@ -16,7 +16,7 @@ import type {
   RecallResult,
   RememberDraft,
 } from "../engine/types";
-import { locationLink, objectLink, rememberLink, teachLink } from "../lib/navigation";
+import { guidedTeachLink, locationLink, objectLink, rememberLink, teachLink } from "../lib/navigation";
 import { formatAbsolute, formatRecorded } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
@@ -687,7 +687,7 @@ function CommandEntry({
                   Teach “{entry.phrase}”
                 </Link>
               ) : (
-                <Link to="/app/teach" className="btn-primary min-h-11 text-sm">
+                <Link {...guidedTeachLink()} className="btn-primary min-h-11 text-sm">
                   Teach a place
                 </Link>
               )}

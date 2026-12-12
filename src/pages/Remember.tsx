@@ -9,7 +9,7 @@ import { PhotoContextField } from "../components/PhotoContextField";
 import { flattenLocations } from "../engine/locations";
 import { matchObject } from "../engine/engine";
 import type { PhotoContext } from "../engine/types";
-import { objectLink, recallLink, useConsumedPrefill } from "../lib/navigation";
+import { guidedTeachLink, objectLink, recallLink, useConsumedPrefill } from "../lib/navigation";
 import { formatAbsolute } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 
@@ -101,7 +101,7 @@ export function Remember() {
           title="Teach a place first"
           action={
             <>
-              <Link to="/app/teach" className="btn-primary">
+              <Link {...guidedTeachLink()} className="btn-primary">
                 Teach a place
               </Link>
               <Link to="/app/command" className="btn-secondary">
