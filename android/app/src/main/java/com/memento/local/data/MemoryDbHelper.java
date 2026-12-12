@@ -10,11 +10,13 @@ import android.database.sqlite.SQLiteOpenHelper;
  */
 public final class MemoryDbHelper extends SQLiteOpenHelper {
     public static final String DB_NAME = "memento_native.db";
-    public static final int DB_VERSION = 1;
+    public static final int DB_VERSION = 2;
 
     public static final String TABLE_LOCATIONS = "locations";
     public static final String TABLE_OBJECTS = "objects";
     public static final String TABLE_PLACEMENTS = "placements";
+    static final String TABLE_PLACE_SIGNATURES = "place_signatures";
+    static final int MAX_PLACE_SIGNATURE_VALUES = 4096;
 
     public MemoryDbHelper(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -71,10 +73,23 @@ public final class MemoryDbHelper extends SQLiteOpenHelper {
 
         db.execSQL("CREATE INDEX idx_placements_object ON " + TABLE_PLACEMENTS + "(object_id, recorded_at DESC)");
         db.execSQL("CREATE INDEX idx_placements_location ON " + TABLE_PLACEMENTS + "(location_id, recorded_at DESC)");
+        createPlaceSignaturesTable(db);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Version 1 initial schema; future upgrades will migrate in place without dropping user data.
+        if (oldVersion < 2 && newVersion >= 2) {
+            createPlaceSignaturesTable(db);
+        }
+    }
+
+    private static void createPlaceSignaturesTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE " + TABLE_PLACE_SIGNATURES + " ("
+                + "location_id TEXT NOT NULL PRIMARY KEY,"
+                + "signature BLOB NOT NULL CHECK(typeof(signature)='blob'"
+                + " AND length(signature) BETWEEN 4 AND " + (MAX_PLACE_SIGNATURE_VALUES * Float.BYTES)
+                + " AND length(signature) % 4 = 0),"
+                + "FOREIGN KEY(location_id) REFERENCES " + TABLE_LOCATIONS + "(id) ON DELETE CASCADE"
+                + ")");
     }
 }

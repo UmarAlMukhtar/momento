@@ -9,6 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -49,6 +50,66 @@ public final class SqliteMemoryRepository implements MemoryStore {
 
     public PhotoStore getPhotoStore() {
         return photoStore;
+    }
+
+    /** Stores one locally computed signature for an existing place. */
+    public synchronized boolean savePlaceSignature(String locationId, float[] signature) {
+        if (locationId == null || locationId.isEmpty() || signature == null
+                || signature.length == 0 || signature.length > MemoryDbHelper.MAX_PLACE_SIGNATURE_VALUES) {
+            return false;
+        }
+        ByteBuffer buffer = ByteBuffer.allocate(signature.length * Float.BYTES);
+        for (float value : signature) {
+            if (!Float.isFinite(value)) return false;
+            buffer.putFloat(value);
+        }
+
+        SQLiteDatabase db = dbHelper.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            try (Cursor place = db.query(MemoryDbHelper.TABLE_LOCATIONS, new String[]{"id"},
+                    "id=?", new String[]{locationId}, null, null, null, "1")) {
+                if (!place.moveToFirst()) return false;
+            }
+            ContentValues values = new ContentValues();
+            values.put("location_id", locationId);
+            values.put("signature", buffer.array());
+            boolean saved = db.insertWithOnConflict(MemoryDbHelper.TABLE_PLACE_SIGNATURES, null,
+                    values, SQLiteDatabase.CONFLICT_REPLACE) != -1;
+            if (saved) db.setTransactionSuccessful();
+            return saved;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** Reads fresh copies of the valid local signatures. */
+    public synchronized Map<String, float[]> loadPlaceSignatures() {
+        Map<String, float[]> signatures = new HashMap<>();
+        SQLiteDatabase db = dbHelper.getReadableDatabase();
+        try (Cursor rows = db.query(MemoryDbHelper.TABLE_PLACE_SIGNATURES,
+                new String[]{"location_id", "signature"}, null, null, null, null, null)) {
+            while (rows.moveToNext()) {
+                float[] signature = decodePlaceSignature(rows.getBlob(1));
+                if (signature != null) signatures.put(rows.getString(0), signature);
+            }
+        }
+        return signatures;
+    }
+
+    private static float[] decodePlaceSignature(byte[] blob) {
+        if (blob == null || blob.length == 0 || blob.length % Float.BYTES != 0
+                || blob.length / Float.BYTES > MemoryDbHelper.MAX_PLACE_SIGNATURE_VALUES) {
+            return null;
+        }
+        ByteBuffer buffer = ByteBuffer.wrap(blob);
+        float[] signature = new float[blob.length / Float.BYTES];
+        for (int index = 0; index < signature.length; index++) {
+            float value = buffer.getFloat();
+            if (!Float.isFinite(value)) return null;
+            signature[index] = value;
+        }
+        return signature;
     }
 
     @Override
@@ -382,6 +443,8 @@ public final class SqliteMemoryRepository implements MemoryStore {
         SQLiteDatabase db = dbHelper.getWritableDatabase();
         db.beginTransaction();
         try {
+            // Signatures are derived from the local library and excluded from backups.
+            db.delete(MemoryDbHelper.TABLE_PLACE_SIGNATURES, null, null);
             for (MemoryModels.LocationRecord loc : locations) {
                 db.insertWithOnConflict(
                         MemoryDbHelper.TABLE_LOCATIONS,
