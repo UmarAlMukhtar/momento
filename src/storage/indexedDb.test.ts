@@ -44,6 +44,35 @@ describe("IndexedDbRepository", () => {
     expect(await repo.read()).toEqual({ locations: [], objects: [], placements: [] });
   });
 
+  it("persists a bounded photo and removes it with its placement", async () => {
+    const engine = new MemoryEngine(new IndexedDbRepository());
+    const place = await engine.teachLocation({ name: "MarlinNook", kind: "room", parentId: null });
+    const { placement } = await engine.remember({
+      objectName: "ZirconHarbor",
+      aliases: [],
+      locationId: place.id,
+      note: "brass-heron-42",
+      provenance: "form",
+      photo: {
+        dataUrl: `data:image/jpeg;base64,${"A".repeat(256)}`,
+        mimeType: "image/jpeg",
+        width: 320,
+        height: 240,
+        bytes: 192,
+        capturedAt: "2026-12-12T08:45:00.000Z",
+      },
+    });
+
+    const reloaded = new MemoryEngine(new IndexedDbRepository());
+    const recall = await reloaded.recall("Where is ZirconHarbor?");
+    expect(recall.placement?.photo?.dataUrl).toBe(placement.photo?.dataUrl);
+    expect(recall.placement?.photo?.bytes).toBe(192);
+
+    await reloaded.deletePlacement(placement.id);
+    const repo = new IndexedDbRepository();
+    expect(JSON.stringify(await repo.read())).not.toContain("data:image");
+  });
+
   it("returns empty data for a fresh profile", async () => {
     expect(await new IndexedDbRepository().read()).toEqual({
       locations: [],

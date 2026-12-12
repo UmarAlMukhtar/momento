@@ -21,7 +21,13 @@ function record(step, ok, detail = "") {
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH ?? "/usr/bin/chromium",
   headless: true,
-  args: ["--no-sandbox", "--disable-dev-shm-usage"],
+  args: [
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    // Automated sensor evidence only: a synthetic camera, not a physical one.
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+  ],
 });
 const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
 const page = await context.newPage();
@@ -464,6 +470,238 @@ try {
   );
 
   await privacyContext.close();
+
+  // ------------------------------------------------------ optional camera context
+  // Chromium is using a synthetic fake camera. These checks are automated
+  // evidence of the app's lifecycle and storage, not evidence from a real sensor.
+  const cameraContext = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    permissions: ["camera"],
+  });
+  const cameraPage = await cameraContext.newPage();
+  await cameraPage.addInitScript(() => {
+    window.__cameraAudit = { requests: 0, stops: 0 };
+    const media = navigator.mediaDevices;
+    if (!media?.getUserMedia) return;
+    const original = media.getUserMedia.bind(media);
+    media.getUserMedia = (...args) => {
+      window.__cameraAudit.requests += 1;
+      return original(...args);
+    };
+    const originalStop = MediaStreamTrack.prototype.stop;
+    MediaStreamTrack.prototype.stop = function patchedStop() {
+      window.__cameraAudit.stops += 1;
+      return originalStop.call(this);
+    };
+  });
+
+  const readCameraMemory = () =>
+    cameraPage.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open("memento");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const request = db.transaction("memory", "readonly").objectStore("memory").get("all");
+            request.onsuccess = () => {
+              db.close();
+              resolve(request.result ?? { locations: [], objects: [], placements: [] });
+            };
+            request.onerror = () => reject(request.error);
+          };
+        }),
+    );
+
+  const waitForLivePreview = async () => {
+    const preview = cameraPage.locator('video[aria-label="Live camera preview"]');
+    await preview.waitFor();
+    await cameraPage.waitForFunction(() => {
+      const video = document.querySelector('video[aria-label="Live camera preview"]');
+      return Boolean(video && video.videoWidth > 0);
+    });
+  };
+
+  await cameraPage.goto(`${BASE}/teach`);
+  await cameraPage.getByLabel("What is this place called?").fill("MarlinNook");
+  await cameraPage.getByRole("button", { name: "Add this place" }).click();
+  await cameraPage.getByRole("link", { name: "MarlinNook", exact: true }).waitFor();
+
+  await cameraPage.goto(`${BASE}/remember`);
+  record(
+    "C1. Camera is off until the deliberate tap",
+    (await cameraPage.evaluate(() => window.__cameraAudit.requests)) === 0 &&
+      (await cameraPage.locator("video").count()) === 0,
+    "0 getUserMedia calls and no video element before opt-in",
+  );
+
+  await cameraPage.getByRole("button", { name: "Add a photo" }).click();
+  await waitForLivePreview();
+  record(
+    "C2. Opt-in opens the real preview",
+    (await cameraPage.evaluate(() => window.__cameraAudit.requests)) === 1 &&
+      (await cameraPage.locator('video[aria-label="Live camera preview"]').count()) === 1,
+    "1 getUserMedia request; live video visible",
+  );
+
+  // Navigation must stop the stream without a full page reload.
+  await cameraPage.getByRole("link", { name: "Home", exact: true }).first().click();
+  await cameraPage.waitForURL(`${BASE}/`);
+  record(
+    "C3. Navigation stops the camera",
+    (await cameraPage.evaluate(() => window.__cameraAudit.stops)) >= 1 &&
+      (await cameraPage.locator("video").count()) === 0,
+    "track stop observed after route change",
+  );
+
+  await cameraPage.goto(`${BASE}/remember`);
+  await cameraPage.getByLabel("What is the object?").fill("AmberFinch");
+  await cameraPage.getByLabel("Where is it?").selectOption({ label: "MarlinNook" });
+  await cameraPage.getByLabel("Any detail that helps").fill("copper-lantern-8");
+  await cameraPage.getByRole("button", { name: "Add a photo" }).click();
+  await waitForLivePreview();
+  await cameraPage.getByRole("button", { name: "Take photo" }).click();
+  await cameraPage.locator('img[alt^="Photo to review"]').waitFor();
+  const afterCapture = await cameraPage.evaluate(() => window.__cameraAudit);
+  record(
+    "C4. Taking one still stops the camera immediately",
+    afterCapture.stops >= 1 && (await cameraPage.locator("video").count()) === 0,
+    `${afterCapture.stops} track stops; review image shown`,
+  );
+  record(
+    "C5. Nothing is stored before confirmation",
+    (await readCameraMemory()).placements.length === 0,
+    "review still exists only in page memory",
+  );
+
+  await cameraPage.getByRole("button", { name: "Retake" }).click();
+  await waitForLivePreview();
+  await cameraPage.getByRole("button", { name: "Take photo" }).click();
+  await cameraPage.locator('img[alt^="Photo to review"]').waitFor();
+  await cameraPage.getByRole("button", { name: "Cancel", exact: true }).click();
+  record(
+    "C6. Cancel/retake leaves no retained image",
+    (await cameraPage.locator('img[alt^="User-confirmed photo of this spot"]').count()) === 0 &&
+      (await readCameraMemory()).placements.length === 0,
+    "no attached preview and no placement after cancel",
+  );
+
+  await cameraPage.getByRole("button", { name: "Add a photo" }).click();
+  await waitForLivePreview();
+  await cameraPage.getByRole("button", { name: "Take photo" }).click();
+  await cameraPage.locator('img[alt^="Photo to review"]').waitFor();
+  await cameraPage.getByRole("button", { name: "Use this photo" }).click();
+  await cameraPage.locator('img[alt^="User-confirmed photo of this spot"]').waitFor();
+  await cameraPage.getByRole("button", { name: "Review placement" }).click();
+  await cameraPage.getByRole("dialog").waitFor();
+  record(
+    "C7. Review dialog shows the chosen still",
+    (await cameraPage.getByRole("dialog").locator('img[alt="User-confirmed photo to attach"]').count()) === 1,
+    "photo shown before the final save",
+  );
+  await cameraPage.getByRole("button", { name: "Confirm and save" }).click();
+  await cameraPage.getByText("Saved to this browser").waitFor();
+
+  const stored = await readCameraMemory();
+  const amber = stored.placements.find((placement) => {
+    const object = stored.objects.find((candidate) => candidate.id === placement.objectId);
+    return object?.name === "AmberFinch";
+  });
+  record(
+    "C8. Photo is stored locally with the confirmed placement",
+    Boolean(amber?.photo?.dataUrl.startsWith("data:image/jpeg;base64,")) &&
+      amber.photo.bytes > 0 &&
+      amber.photo.bytes <= 96 * 1024 &&
+      amber.photo.width <= 640 &&
+      amber.photo.height <= 640,
+    amber?.photo
+      ? `${amber.photo.width}×${amber.photo.height}, ${amber.photo.bytes} bytes`
+      : "no photo stored",
+  );
+
+  await cameraPage.goto(`${BASE}/recall`);
+  await cameraPage.getByLabel("Where is it?").fill("Where is AmberFinch?");
+  await cameraPage.getByRole("button", { name: "Ask" }).click();
+  const cameraAnswer = cameraPage.locator("article").filter({ hasText: "Last confirmed location" });
+  await cameraAnswer.waitFor();
+  const photoCaption = await cameraAnswer.locator("figcaption").innerText();
+  record(
+    "C9. Recall shows the saved photo with honest labels",
+    (await cameraAnswer.locator('img[alt*="User-confirmed photo for AmberFinch"]').count()) === 1 &&
+      photoCaption.includes("User-confirmed photo") &&
+      photoCaption.includes("not object recognition") &&
+      photoCaption.includes("not a live"),
+    photoCaption.replace(/\n/g, " ").slice(0, 180),
+  );
+
+  await cameraPage.goto(`${BASE}/library`);
+  await cameraPage.getByRole("link", { name: /AmberFinch/ }).first().click();
+  await cameraPage.getByRole("heading", { name: "AmberFinch" }).waitFor();
+  record(
+    "C10. History shows the same saved context",
+    (await cameraPage.locator('img[alt*="User-confirmed photo for AmberFinch"]').count()) >= 1,
+    "photo visible in the object history",
+  );
+  await cameraPage.reload();
+  await cameraPage.getByRole("heading", { name: "AmberFinch" }).waitFor();
+  record(
+    "C11. Photo persists across a full reload",
+    (await cameraPage.locator('img[alt*="User-confirmed photo for AmberFinch"]').count()) >= 1,
+    "same IndexedDB still after reload",
+  );
+
+  await cameraPage.getByRole("button", { name: "Delete this placement" }).click();
+  await cameraPage.getByRole("dialog").waitFor();
+  await cameraPage.getByRole("button", { name: "Delete placement", exact: true }).click();
+  await cameraPage.getByText("No confirmed placement").waitFor();
+  const afterPlacementDelete = await readCameraMemory();
+  record(
+    "C12. Deleting the placement removes its photo",
+    !afterPlacementDelete.placements.some((placement) => placement.photo) &&
+      !JSON.stringify(afterPlacementDelete).includes("data:image"),
+    "no photo bytes remain after placement deletion",
+  );
+
+  // A second object verifies object-level deletion, then clear-all.
+  await cameraPage.goto(`${BASE}/remember`);
+  await cameraPage.getByLabel("What is the object?").fill("CedarMoth");
+  await cameraPage.getByLabel("Where is it?").selectOption({ label: "MarlinNook" });
+  await cameraPage.getByRole("button", { name: "Add a photo" }).click();
+  await waitForLivePreview();
+  await cameraPage.getByRole("button", { name: "Take photo" }).click();
+  await cameraPage.locator('img[alt^="Photo to review"]').waitFor();
+  await cameraPage.getByRole("button", { name: "Use this photo" }).click();
+  await cameraPage.getByRole("button", { name: "Review placement" }).click();
+  await cameraPage.getByRole("dialog").waitFor();
+  await cameraPage.getByRole("button", { name: "Confirm and save" }).click();
+  await cameraPage.getByText("Saved to this browser").waitFor();
+  await cameraPage.goto(`${BASE}/library`);
+  await cameraPage.getByRole("link", { name: /CedarMoth/ }).first().click();
+  await cameraPage.getByRole("button", { name: "Forget CedarMoth" }).click();
+  await cameraPage.getByRole("dialog").waitFor();
+  await cameraPage.getByRole("button", { name: "Forget object" }).click();
+  await cameraPage.waitForURL("**/library");
+  const afterForget = await readCameraMemory();
+  record(
+    "C13. Forgetting the object removes its photo",
+    !afterForget.objects.some((object) => object.name === "CedarMoth") &&
+      !JSON.stringify(afterForget).includes("data:image"),
+    "object and photo bytes removed together",
+  );
+
+  await cameraPage.goto(`${BASE}/privacy`);
+  await cameraPage.getByRole("button", { name: "Clear all data" }).click();
+  await cameraPage.getByLabel("Type DELETE to confirm").fill("DELETE");
+  await cameraPage.getByRole("button", { name: "Delete everything" }).click();
+  await cameraPage.getByText("All local memories deleted").waitFor();
+  const afterClear = await readCameraMemory();
+  record(
+    "C14. Clear-all removes every photo",
+    afterClear.placements.length === 0 && !JSON.stringify(afterClear).includes("data:image"),
+    "0 placements and no photo bytes remain",
+  );
+
+  await cameraContext.close();
 
   await page.goto(`${BASE}/`);
   await page.screenshot({ path: `${SHOTS}/home-mobile.png`, fullPage: true });

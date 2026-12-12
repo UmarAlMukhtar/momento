@@ -32,6 +32,22 @@ export interface Location {
 
 export type Provenance = "command" | "form";
 
+/**
+ * A single still the user deliberately captured and confirmed as context for
+ * one placement. It is a compressed data URL stored locally with the placement;
+ * it is never uploaded and is not analyzed.
+ */
+export interface PhotoContext {
+  dataUrl: string;
+  mimeType: "image/jpeg" | "image/webp";
+  width: number;
+  height: number;
+  /** Decoded byte size of the image, not the data URL string length. */
+  bytes: number;
+  /** When the still was taken, not when it was later viewed. */
+  capturedAt: string;
+}
+
 export interface ObjectRecord {
   id: string;
   name: string;
@@ -48,6 +64,8 @@ export interface Placement {
   /** ISO timestamp of when the placement was confirmed. */
   recordedAt: string;
   provenance: Provenance;
+  /** Optional user-confirmed still from the time of this placement. */
+  photo?: PhotoContext;
 }
 
 export interface MemoryData {
@@ -101,6 +119,8 @@ export interface RememberDraft {
   provenance: Provenance;
   /** Existing object to add a placement to, when the name resolves. */
   existingObjectId?: string;
+  /** Optional bounded still; the engine validates and stores it locally. */
+  photo?: PhotoContext | null;
 }
 
 export type EngineErrorCode =

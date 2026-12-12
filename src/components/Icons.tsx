@@ -43,6 +43,15 @@ export function SearchIcon(props: IconProps) {
   );
 }
 
+export function CameraIcon(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 8.5h3l1.5-2h7l1.5 2h3v9.5H4z" />
+      <circle cx="12" cy="13" r="3.2" />
+    </svg>
+  );
+}
+
 export function LibraryIcon(props: IconProps) {
   return (
     <svg {...base(props)}>

@@ -9,6 +9,7 @@
 
 import { descendantIds, locationPath, objectPlacements } from "./locations";
 import { parseCommand } from "./parser";
+import { sanitizePhoto } from "./photo";
 import { normalize, phraseSimilarity, stripPossessive, cleanName } from "./text";
 import {
   MemoryEngineError,
@@ -244,6 +245,16 @@ export class MemoryEngine {
         recordedAt: timestamp,
         provenance: draft.provenance,
       };
+      if (draft.photo) {
+        try {
+          placement.photo = sanitizePhoto(draft.photo);
+        } catch {
+          throw new MemoryEngineError(
+            "UNKNOWN",
+            "That photo could not be attached. Take a smaller still and try again.",
+          );
+        }
+      }
       data.placements.push(placement);
       return { object, placement };
     });

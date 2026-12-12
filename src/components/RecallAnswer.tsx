@@ -4,6 +4,7 @@ import { objectLink, rememberLink } from "../lib/navigation";
 import { formatRecorded, provenanceLabel } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
 import { ClockIcon, MapPinIcon } from "./Icons";
+import { PlacementPhoto } from "./PlacementPhoto";
 
 export function RecallAnswer({
   result,
@@ -147,6 +148,8 @@ export function RecallAnswer({
             <p className="mt-1 text-[0.95rem] leading-relaxed text-ink-soft">{placement.note}</p>
           </div>
         ) : null}
+
+        {placement.photo ? <PlacementPhoto photo={placement.photo} objectName={object.name} /> : null}
 
         <dl className="mt-5 grid gap-2 text-sm">
           <div className="flex flex-wrap gap-x-2">

@@ -6,6 +6,7 @@ import { EmptyState } from "../components/EmptyState";
 import { Field, PageHeader } from "../components/Fields";
 import { ClockIcon, MapPinIcon, PencilIcon, TrashIcon } from "../components/Icons";
 import { LocationSelect } from "../components/LocationSelect";
+import { PlacementPhoto } from "../components/PlacementPhoto";
 import { locationPath, objectPlacements } from "../engine/locations";
 import type { Placement } from "../engine/types";
 import { recallLink, rememberLink, useObjectView } from "../lib/navigation";
@@ -182,6 +183,9 @@ export function ObjectDetail() {
                 “{latest.note}”
               </p>
             ) : null}
+            {latest.photo ? (
+              <PlacementPhoto photo={latest.photo} objectName={object.name} />
+            ) : null}
             <p className="mt-3 text-sm text-ink-muted">{provenanceLabel(latest.provenance)}</p>
             <div className="mt-4 flex flex-wrap gap-2">
               <button type="button" className="btn-secondary min-h-11 text-sm" onClick={() => openCorrection(latest)}>
@@ -246,6 +250,9 @@ export function ObjectDetail() {
                     {placement.note ? (
                       <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">“{placement.note}”</p>
                     ) : null}
+                    {placement.photo ? (
+                      <PlacementPhoto photo={placement.photo} objectName={object.name} compact />
+                    ) : null}
                   </div>
                   <div className="flex shrink-0">
                     <button
@@ -276,7 +283,8 @@ export function ObjectDetail() {
         <h2 className="font-semibold text-ink">Forget this object</h2>
         <p className="muted mt-1">
           Removes {object.name} and all {placements.length} of its placement
-          {placements.length === 1 ? "" : "s"} from this browser. This cannot be undone.
+          {placements.length === 1 ? "" : "s"}, including any attached photos, from this browser.
+          This cannot be undone.
         </p>
         <button type="button" className="btn-danger-quiet mt-4" onClick={() => setForgetting(true)}>
           <TrashIcon className="h-4 w-4" />
@@ -367,7 +375,7 @@ export function ObjectDetail() {
       <ConfirmDialog
         open={Boolean(deletingPlacement)}
         title="Delete this placement?"
-        description="Only this entry is removed. Other placements in the object’s history stay intact, and recall will use the next most recent one."
+        description="Only this entry and any photo attached to it are removed. Other placements in the object’s history stay intact, and recall will use the next most recent one."
         confirmLabel="Delete placement"
         tone="danger"
         onConfirm={handleDeletePlacement}
@@ -377,7 +385,7 @@ export function ObjectDetail() {
       <ConfirmDialog
         open={forgetting}
         title={`Forget ${object.name}?`}
-        description={`This permanently deletes the object and all ${placements.length} placement${placements.length === 1 ? "" : "s"} from this browser. There is no undo.`}
+        description={`This permanently deletes the object, all ${placements.length} placement${placements.length === 1 ? "" : "s"} and any attached photos from this browser. There is no undo.`}
         confirmLabel="Forget object"
         tone="danger"
         busy={busy}

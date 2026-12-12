@@ -5,8 +5,10 @@ import { EmptyState, InlineMessage } from "../components/EmptyState";
 import { Field, PageHeader } from "../components/Fields";
 import { BoxIcon, CheckIcon, ClockIcon, MapPinIcon } from "../components/Icons";
 import { LocationSelect } from "../components/LocationSelect";
+import { PhotoContextField } from "../components/PhotoContextField";
 import { flattenLocations } from "../engine/locations";
 import { matchObject } from "../engine/engine";
+import type { PhotoContext } from "../engine/types";
 import { objectLink, recallLink, useConsumedPrefill } from "../lib/navigation";
 import { formatAbsolute } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
@@ -19,6 +21,8 @@ export function Remember() {
   const [aliases, setAliases] = useState("");
   const [locationId, setLocationId] = useState(prefill?.locationId ?? "");
   const [note, setNote] = useState("");
+  const [photo, setPhoto] = useState<PhotoContext | null>(null);
+  const [cameraActive, setCameraActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,6 +41,10 @@ export function Remember() {
     event.preventDefault();
     setError(null);
     setSaved(null);
+    if (cameraActive) {
+      setError("Finish or cancel the photo first.");
+      return;
+    }
     if (!objectName.trim()) {
       setError("Name the object, such as “Keys”.");
       return;
@@ -62,6 +70,7 @@ export function Remember() {
         note,
         provenance: "form",
         existingObjectId: existingObject?.id,
+        photo,
       });
       const path = nodes.find((n) => n.location.id === locationId)?.path ?? selectedPath;
       setConfirming(false);
@@ -69,6 +78,7 @@ export function Remember() {
       notify(`${result.object.name} saved at ${path}`);
       setNote("");
       setAliases("");
+      setPhoto(null);
     } catch (err) {
       setConfirming(false);
       setError(err instanceof Error ? err.message : "This placement could not be saved.");
@@ -228,11 +238,19 @@ export function Remember() {
             />
           </Field>
 
-          <button type="submit" className="btn-primary w-full">
+          <PhotoContextField
+            value={photo}
+            onChange={setPhoto}
+            onActiveChange={setCameraActive}
+          />
+
+          <button type="submit" className="btn-primary w-full" disabled={cameraActive}>
             Review placement
           </button>
           <p className="text-center text-xs leading-relaxed text-ink-faint">
-            Nothing is saved until you confirm on the next step.
+            {cameraActive
+              ? "Finish or cancel the camera first."
+              : "Nothing is saved until you confirm on the next step."}
           </p>
         </form>
       </div>
@@ -292,6 +310,22 @@ export function Remember() {
             <div className="flex justify-between gap-4">
               <dt className="text-ink-muted">Note</dt>
               <dd className="text-right text-ink-soft">{note.trim()}</dd>
+            </div>
+          ) : null}
+          {photo ? (
+            <div>
+              <dt className="mb-1 text-ink-muted">Photo</dt>
+              <dd>
+                <img
+                  src={photo.dataUrl}
+                  alt="User-confirmed photo to attach"
+                  className="max-h-32 w-full rounded-lg object-cover"
+                />
+                <p className="mt-1 text-xs text-ink-faint">
+                  User-confirmed photo · captured {formatAbsolute(photo.capturedAt)}. Stored locally
+                  only if you confirm.
+                </p>
+              </dd>
             </div>
           ) : null}
           <div className="flex justify-between gap-4">

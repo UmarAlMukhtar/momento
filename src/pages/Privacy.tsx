@@ -127,8 +127,9 @@ export function Privacy() {
             "No telemetry or analytics",
             "No external AI requests",
             "No continuous camera access",
+            "No remote image analysis",
             "No continuous microphone access",
-            "No raw image or audio storage",
+            "No raw video or audio storage",
             "No personal memory content in logs",
             "No memory content or IDs in URLs",
             "No advertising identifiers",
@@ -173,6 +174,42 @@ export function Privacy() {
             standalone build locally, where the only host is your own machine. New Memento URLs never
             contain memory content or IDs.
           </p>
+        </div>
+      </section>
+
+      <section className="card mb-5 p-6">
+        <div className="flex items-start gap-4">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-soft text-teal-deep">
+            <ShieldIcon className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="font-display text-xl text-ink">Optional photo context, on your terms</h2>
+            <p className="muted mt-2">
+              The camera is off by default and is never opened in the background. It starts only
+              after you tap “Add a photo” on the Remember form. You see the live preview, take one
+              still, and can retake or cancel before choosing “Use this photo.” Every camera track
+              is stopped as soon as the still is taken, and also on cancel, error, tab hiding,
+              navigation, or leaving the page.
+            </p>
+            <p className="muted mt-3">
+              A photo is stored only if you tap “Use this photo” and then confirm the placement. It
+              is a small compressed JPEG (at most 640 px on the long edge and about 96 KB) kept in
+              the same local IndexedDB record as that placement. It is not uploaded and is never
+              analyzed by Memento or any remote service. There is no object recognition.
+            </p>
+            <p className="muted mt-3">
+              Recall and history show the saved still with the label “User-confirmed photo” and the
+              time it was taken. It records what you chose to capture at that moment. It is not a
+              live view, not proof of where an object is now, and not a present-day verification.
+              Deleting the placement, forgetting the object, or clearing all data deletes the photo
+              with it. Cancelling or retaking leaves no new image behind.
+            </p>
+            <p className="muted mt-3">
+              Camera access needs a browser with camera support and a secure page (HTTPS or
+              localhost). If it is unavailable or permission is refused, the text form still works
+              and no photo is stored. The JSON export includes any photos you attached.
+            </p>
+          </div>
         </div>
       </section>
 
@@ -225,11 +262,12 @@ export function Privacy() {
 
       <section className="rounded-xl2 border border-paper-line bg-paper-sunken/60 p-6">
         <p className="eyebrow">Looking ahead</p>
-        <h2 className="mt-2 font-display text-xl text-ink">Camera, voice and local AI are not enabled</h2>
+        <h2 className="mt-2 font-display text-xl text-ink">Voice and local AI are not enabled</h2>
         <p className="muted mt-2">
-          This version does not access your camera or microphone and does not run AI. A future version
-          is planned to offer optional camera capture and local vision or speech processing that runs
-          on your own device. Those features are not part of this release, and no simulated AI
+          This version does not access your microphone and does not run AI. Camera access is limited
+          to the optional, tap-to-start photo context described above; there is no video recording,
+          no continuous capture and no image understanding. A future version may offer local speech
+          processing on your own device. Voice is not part of this release, and no simulated AI
           behaviour is included.
         </p>
         <Link to="/" className="btn-quiet mt-4 -ml-3">
@@ -240,7 +278,7 @@ export function Privacy() {
       <ConfirmDialog
         open={clearing}
         title="Delete all memories?"
-        description="This permanently removes every place, object and placement stored in this browser. It cannot be undone, and Memento keeps no backup."
+        description="This permanently removes every place, object, placement and attached photo stored in this browser. It cannot be undone, and Memento keeps no backup."
         confirmLabel="Delete everything"
         tone="danger"
         busy={busy}

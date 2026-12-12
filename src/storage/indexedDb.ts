@@ -6,6 +6,7 @@
  */
 
 import type { MemoryData } from "../engine/types";
+import { isValidPhoto } from "../engine/photo";
 import { emptyMemoryData, type MemoryRepository } from "./repository";
 
 const DB_NAME = "memento";
@@ -43,7 +44,14 @@ function sanitize(data: MemoryData | undefined): MemoryData {
   if (!data || !Array.isArray(data.locations) || !Array.isArray(data.objects) || !Array.isArray(data.placements)) {
     return emptyMemoryData();
   }
-  return data;
+  return {
+    ...data,
+    placements: data.placements.map((placement) =>
+      placement.photo && !isValidPhoto(placement.photo)
+        ? { ...placement, photo: undefined }
+        : placement,
+    ),
+  };
 }
 
 export class IndexedDbRepository implements MemoryRepository {
