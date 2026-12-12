@@ -2,17 +2,23 @@
 
 Memento helps you remember where you left everyday objects. Use voice or text to teach **Nova** a place, save an item there, and ask about it later. Built for TechX CogniCraft 2026.
 
-[Download the Android preview](https://github.com/UmarAlMukhtar/momento/releases/download/v2.0.0-preview.1/Memento-Android-2.0.0.apk) · [Release notes and checksum](https://github.com/UmarAlMukhtar/momento/releases/tag/v2.0.0-preview.1)
+[Download the Android preview](https://github.com/UmarAlMukhtar/momento/releases/download/v2.0.1-preview.1/Memento-Android-2.0.1.apk) · [Release notes and checksum](https://github.com/UmarAlMukhtar/momento/releases/tag/v2.0.1-preview.1) · [Memento website](https://memento-nvhrjt3g.manus.space)
 
 ![Demo preview showing keys on a study table and the time of the saved placement](screenshots/memento-preview.jpg)
 
 ## Try it with your keys
 
-| Step | What you do | What Memento remembers |
+On first launch, keep **Nova** or choose your own assistant name. Set up the camera and microphone if you want a voice session with a viewfinder. To open sessions by voice, tap **Enable hands-free wake** and allow notifications when Android asks. You can also choose **Continue with typing**.
+
+With hands-free wake enabled, start each step by saying “Hey Nova” from the unlocked Memento home screen. Wait for the session to open, then say the command. Let Nova respond, then say “OK, bye Nova” to close the session.
+
+| Step | What you say | What Nova does |
 | --- | --- | --- |
-| Teach | Add a bedroom, then a study table inside it. | Bedroom → Study Table |
-| Remember | Choose Study Table as the active place, say “Keys here,” and check the saved placement. | The item, place, time, and any photo you approve |
-| Recall | Ask “Where are my keys?” | The most recent confirmed placement, including when it was saved |
+| Teach | “This is my study table.” | Saves the study table and sets it as your active place. |
+| Remember | “Keys here.” | Saves the keys at your active place. If needed, asks where you left them. |
+| Recall | “Where are my keys?” | Reports the latest confirmed placement and when it was saved. Displays any photo you approved for that placement. |
+
+If Nova asks “Did you mean keys here?”, say “yes” or “no.” After teaching the table, you can also try “I left my keys here.” Tap a recall answer to see the full record. To hear replies, turn up the phone's media volume, choose **Unmute** in the viewfinder menu if needed, and make sure Android has an offline English text-to-speech voice installed.
 
 If you move the keys, tell Nova their new location. Earlier placements stay in the history. When no record exists, Memento tells you it has no saved location.
 
@@ -20,7 +26,7 @@ If you move the keys, tell Nova their new location. Earlier placements stay in t
 
 The native Android app uses Java, Camera2, and SQLite. You can recall items by name or alias and inspect or delete saved memories.
 
-**Demo status.** Start a session from inside the app. The preview illustrates the intended experience. Background “Hey Nova” wake and the Android assistant role are experimental. See the [Android build guide](android/README.md).
+**Preview status.** Use the unlocked Memento home screen for the voice demo. **Talk to Nova** and **Type** are available if wake is disabled. Wake from another app or the lock screen depends on Android's assistant integration. The full spoken flow still needs a live handset check. See the [Android build guide](android/README.md).
 
 Install JDK 17 and Android SDK Platform 34, then build from a checkout. The package targets ARM64 Android devices running Android 8.0 or newer.
 

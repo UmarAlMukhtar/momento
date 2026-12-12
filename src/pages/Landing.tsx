@@ -17,7 +17,7 @@ function BrandMark({ className = "h-8 w-8" }: { className?: string }) {
 }
 
 const repository = "https://github.com/UmarAlMukhtar/momento";
-const apk = repository + "/releases/download/v2.0.0-preview.1/Memento-Android-2.0.0.apk";
+const apk = repository + "/releases/download/v2.0.1-preview.1/Memento-Android-2.0.1.apk";
 const base = import.meta.env.BASE_URL;
 
 export function Landing() {
@@ -61,7 +61,7 @@ export function Landing() {
                 <path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4" />
               </svg>
             </a>
-            <p className="mt-4 text-xs text-ink-muted">Android 8.0+ · ARM64 · 2.0.0 preview</p>
+            <p className="mt-4 text-xs text-ink-muted">Android 8.0+ · ARM64 · 2.0.1 preview</p>
           </div>
 
           <DesktopHeldPhoneHero />
