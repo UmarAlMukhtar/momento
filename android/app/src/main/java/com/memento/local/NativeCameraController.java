@@ -20,6 +20,7 @@ import android.media.ImageReader;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Size;
 import android.view.Surface;
 import android.view.TextureView;
@@ -62,7 +63,11 @@ public final class NativeCameraController {
     private ImageReader imageReader;
     private Size previewSize = new Size(1280, 720);
     private int sensorOrientation = 90;
-    private boolean started;
+    private volatile boolean started;
+    private volatile long previewGeneration;
+    private volatile long firstCaptureTimestamp;
+    private long lastTextureTimestamp;
+    private long lastPreviewFrameElapsedMs = -1L;
     private boolean capturingStill;
 
     public NativeCameraController(Context context, PhotoStore photoStore, Listener listener) {
@@ -83,33 +88,50 @@ public final class NativeCameraController {
         }
         if (started) return;
         started = true;
+        long generation = ++previewGeneration;
+        firstCaptureTimestamp = 0L;
+        lastTextureTimestamp = 0L;
+        lastPreviewFrameElapsedMs = -1L;
         startBackgroundThread();
 
-        if (view.isAvailable()) {
-            openCamera(view.getWidth(), view.getHeight());
-        } else {
-            view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-                @Override
-                public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-                    if (started) openCamera(width, height);
-                }
+        view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
+                if (started && previewGeneration == generation) openCamera(width, height);
+            }
 
-                @Override
-                public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
-                    configureTransform(width, height);
-                }
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
+                configureTransform(width, height);
+            }
 
-                @Override
-                public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
-                    stop();
-                    return true;
-                }
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+                if (previewGeneration == generation) stop();
+                return true;
+            }
 
-                @Override
-                public void onSurfaceTextureUpdated(SurfaceTexture surface) {
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture surface) {
+                long firstTimestamp = firstCaptureTimestamp;
+                long timestamp = surface.getTimestamp();
+                if (started && previewGeneration == generation && firstTimestamp > 0L
+                        && timestamp >= firstTimestamp && timestamp > lastTextureTimestamp) {
+                    lastTextureTimestamp = timestamp;
+                    lastPreviewFrameElapsedMs = SystemClock.elapsedRealtime();
                 }
-            });
-        }
+            }
+        });
+        if (view.isAvailable()) openCamera(view.getWidth(), view.getHeight());
+    }
+
+    public long getPreviewGeneration() {
+        return previewGeneration;
+    }
+
+    public boolean hasFreshPreviewFrame() {
+        return started && firstCaptureTimestamp > 0L && lastPreviewFrameElapsedMs >= 0L
+                && SystemClock.elapsedRealtime() - lastPreviewFrameElapsedMs <= 700L;
     }
 
     public void captureStill() {
@@ -131,6 +153,8 @@ public final class NativeCameraController {
 
     public void stop() {
         started = false;
+        long stoppedGeneration = ++previewGeneration;
+        firstCaptureTimestamp = 0L;
         capturingStill = false;
         if (captureSession != null) {
             try {
@@ -157,10 +181,13 @@ public final class NativeCameraController {
             imageReader = null;
         }
         stopBackgroundThread();
-        mainHandler.post(listener::onCameraStopped);
+        mainHandler.post(() -> {
+            if (!started && previewGeneration == stoppedGeneration) listener.onCameraStopped();
+        });
     }
 
     private void openCamera(int viewWidth, int viewHeight) {
+        long generation = previewGeneration;
         CameraManager manager = appContext.getSystemService(CameraManager.class);
         if (manager == null) {
             stop();
@@ -198,17 +225,18 @@ public final class NativeCameraController {
             manager.openCamera(cameraId, new CameraDevice.StateCallback() {
                 @Override
                 public void onOpened(CameraDevice camera) {
-                    if (!started) {
+                    if (!started || previewGeneration != generation) {
                         camera.close();
                         return;
                     }
                     cameraDevice = camera;
-                    createPreviewSession();
+                    createPreviewSession(generation);
                 }
 
                 @Override
                 public void onDisconnected(CameraDevice camera) {
                     camera.close();
+                    if (previewGeneration != generation) return;
                     cameraDevice = null;
                     stop();
                 }
@@ -216,6 +244,7 @@ public final class NativeCameraController {
                 @Override
                 public void onError(CameraDevice camera, int error) {
                     camera.close();
+                    if (previewGeneration != generation) return;
                     cameraDevice = null;
                     stop();
                     mainHandler.post(() -> listener.onCameraError("Camera disconnected. Voice and typing still work."));
@@ -227,7 +256,7 @@ public final class NativeCameraController {
         }
     }
 
-    private void createPreviewSession() {
+    private void createPreviewSession(long generation) {
         if (cameraDevice == null || textureView == null || !textureView.isAvailable()) return;
         try {
             SurfaceTexture st = textureView.getSurfaceTexture();
@@ -247,14 +276,24 @@ public final class NativeCameraController {
             cameraDevice.createCaptureSession(targets, new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(CameraCaptureSession session) {
-                    if (!started || cameraDevice == null) {
+                    if (!started || previewGeneration != generation || cameraDevice == null) {
                         session.close();
                         return;
                     }
                     captureSession = session;
                     try {
-                        session.setRepeatingRequest(previewRequest.build(), null, bgHandler);
-                        mainHandler.post(listener::onCameraReady);
+                        session.setRepeatingRequest(previewRequest.build(), new CameraCaptureSession.CaptureCallback() {
+                            @Override
+                            public void onCaptureStarted(CameraCaptureSession source, CaptureRequest request,
+                                    long timestamp, long frameNumber) {
+                                if (started && previewGeneration == generation && firstCaptureTimestamp == 0L) {
+                                    firstCaptureTimestamp = timestamp;
+                                }
+                            }
+                        }, bgHandler);
+                        mainHandler.post(() -> {
+                            if (started && previewGeneration == generation) listener.onCameraReady();
+                        });
                     } catch (CameraAccessException | IllegalStateException failed) {
                         stop();
                         mainHandler.post(() -> listener.onCameraError("Camera preview failed."));
@@ -263,6 +302,10 @@ public final class NativeCameraController {
 
                 @Override
                 public void onConfigureFailed(CameraCaptureSession session) {
+                    if (previewGeneration != generation) {
+                        session.close();
+                        return;
+                    }
                     stop();
                     mainHandler.post(() -> listener.onCameraError("Camera preview could not be configured."));
                 }

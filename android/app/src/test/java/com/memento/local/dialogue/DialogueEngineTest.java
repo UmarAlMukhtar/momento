@@ -215,6 +215,110 @@ public class DialogueEngineTest {
     }
 
     @Test
+    public void cameraHereNeedsConfirmationEvenWithOnlyOneActivePlace() {
+        MemoryModels.MemorySnapshot data = new MemoryModels.MemorySnapshot(
+                Collections.singletonList(uniquePlaceSnapshot().findLocation("loc-bedroom")),
+                Collections.emptyList(), Collections.emptyList());
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-bedroom", 500L, true);
+        DialogueEngine.Transition match = DialogueEngine.handleUtterance(
+                state, data, "keys here", DialogueEngine.Source.VOICE, false, false, state.turnId,
+                1_000L, false, "Nova", new DialogueEngine.VisualPlacement("loc-bedroom"));
+        assertEquals("Save your keys in the bedroom?", match.effect.speakText);
+        assertNull(match.effect.proposal);
+        assertEquals("loc-bedroom", DialogueEngine.handleUtterance(
+                match.state, data, "yes", DialogueEngine.Source.VOICE, false, false,
+                match.state.turnId, 2_000L, false, "Nova").effect.proposal.locationId);
+
+        DialogueEngine.Transition noMatch = DialogueEngine.handleUtterance(
+                state, data, "keys here", DialogueEngine.Source.VOICE, false, false, state.turnId,
+                1_000L, false, "Nova", new DialogueEngine.VisualPlacement(null));
+        assertEquals("Where should I remember your keys?", noMatch.effect.speakText);
+        assertNull(noMatch.effect.proposal);
+        assertNull(DialogueEngine.handleUtterance(
+                noMatch.state, data, "yes", DialogueEngine.Source.VOICE, false, false,
+                noMatch.state.turnId, 2_000L, false, "Nova").effect.proposal);
+
+        DialogueEngine.Transition noPlaces = DialogueEngine.handleUtterance(
+                state, MemoryModels.MemorySnapshot.empty(), "keys here", DialogueEngine.Source.VOICE,
+                false, false, state.turnId, 1_000L, false, "Nova", new DialogueEngine.VisualPlacement(null));
+        assertTrue(noPlaces.effect.speakText.contains("haven't taught any places yet"));
+        assertNull(noPlaces.effect.proposal);
+    }
+
+    @Test
+    public void cameraHereConfirmsVisualPlaceInsteadOfReusingLastActivePlace() {
+        MemoryModels.MemorySnapshot data = sampleSnapshot();
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-office", 500L, true);
+        DialogueEngine.Transition suggested = DialogueEngine.handleUtterance(
+                state, data, "keys here", DialogueEngine.Source.VOICE, false, false, state.turnId,
+                1_000L, false, "Nova", new DialogueEngine.VisualPlacement("loc-bed-table"));
+        assertEquals(DialogueEngine.EffectKind.SPEAK, suggested.effect.kind);
+        assertEquals("Save your keys on the study table in the bedroom?", suggested.effect.speakText);
+        assertNull(suggested.effect.proposal);
+
+        DialogueEngine.Transition accepted = DialogueEngine.handleUtterance(
+                suggested.state, data, "yes", DialogueEngine.Source.VOICE, false, false,
+                suggested.state.turnId, 2_000L, false, "Nova");
+        assertEquals("loc-bed-table", accepted.effect.proposal.locationId);
+
+        DialogueEngine.Transition redirected = DialogueEngine.handleUtterance(
+                suggested.state, data, "in the OFFice", DialogueEngine.Source.VOICE, false, false,
+                suggested.state.turnId, 2_000L, false, "Nova");
+        assertEquals("loc-office", redirected.effect.proposal.locationId);
+        assertEquals("loc-office",
+                DialogueEngine.selectOption(suggested.state, data, "loc-office").effect.proposal.locationId);
+
+        for (String answer : Arrays.asList("no", "I don't know", "study table")) {
+            DialogueEngine.Transition abandoned = DialogueEngine.handleUtterance(
+                    suggested.state, data, answer, DialogueEngine.Source.VOICE, false, false,
+                    suggested.state.turnId, 2_000L, false, "Nova");
+            assertNull(abandoned.effect.proposal);
+            assertNull(abandoned.state.followUp);
+        }
+    }
+
+    @Test
+    public void uncertainCameraHereAsksForPlaceThroughKeysClarificationAndCameraTyping() {
+        MemoryModels.MemorySnapshot data = sampleSnapshot();
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-office", 500L, true);
+        DialogueEngine.VisualPlacement uncertain = new DialogueEngine.VisualPlacement(null);
+        DialogueEngine.Transition direct = DialogueEngine.handleUtterance(
+                state, data, "keys here", DialogueEngine.Source.VOICE, false, false,
+                state.turnId, 1_000L, false, "Nova", uncertain);
+        assertEquals("Where should I remember your keys?", direct.effect.speakText);
+        assertNull(DialogueEngine.handleUtterance(direct.state, data, "yes", DialogueEngine.Source.VOICE,
+                false, false, direct.state.turnId, 2_000L, false, "Nova").effect.proposal);
+
+        DialogueEngine.Transition item = DialogueEngine.handleUtterance(
+                state, data, "kiss here", DialogueEngine.Source.VOICE, false, false,
+                state.turnId, 1_000L, false, "Nova", uncertain);
+        DialogueEngine.Transition clarified = DialogueEngine.handleUtterance(
+                item.state, data, "yes", DialogueEngine.Source.VOICE, false, false,
+                item.state.turnId, 2_000L, false, "Nova");
+        assertEquals(DialogueEngine.FollowUpKind.CLARIFY_LOCATION, clarified.state.followUp.kind);
+        assertNull(clarified.effect.proposal);
+        assertEquals("loc-bedroom", DialogueEngine.handleUtterance(
+                clarified.state, data, "bedroom", DialogueEngine.Source.VOICE, false, false,
+                clarified.state.turnId, 3_000L, false, "Nova").effect.proposal.locationId);
+
+        DialogueEngine.Transition cameraTyped = DialogueEngine.handleUtterance(
+                state, data, "keys here", DialogueEngine.Source.TYPED, false, false,
+                state.turnId, 1_000L, false, "Nova", uncertain);
+        assertEquals("Where should I remember your keys?", cameraTyped.effect.speakText);
+        assertNull(cameraTyped.effect.proposal);
+
+        DialogueEngine.Transition literalTyped = DialogueEngine.handleUtterance(
+                state, data, "kiss here", DialogueEngine.Source.TYPED, false, false,
+                state.turnId, 1_000L, false, "Nova", uncertain);
+        assertEquals("Where should I remember your kiss?", literalTyped.effect.speakText);
+
+        DialogueEngine.Transition typeOnly = DialogueEngine.handleUtterance(
+                state, data, "keys here", DialogueEngine.Source.TYPED, false, false,
+                state.turnId, 1_000L, false, "Nova");
+        assertEquals("loc-office", typeOnly.effect.proposal.locationId);
+    }
+
+    @Test
     public void voiceKissPlacementRequiresConfirmationAndFreshPlace() {
         MemoryModels.MemorySnapshot data = uniquePlaceSnapshot();
         DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-study", 500L, true);

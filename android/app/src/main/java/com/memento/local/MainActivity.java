@@ -262,8 +262,9 @@ public final class MainActivity extends Activity {
         String name = AssistantPrefs.getWakeName(this);
         LinearLayout card = UiKit.card(this);
         card.addView(UiKit.title(this, "Talk to " + name, 24));
-        card.addView(UiKit.body(this, "The microphone hears your commands. The camera frames a place "
-                + "or item, and a photo is saved only if you approve it. Both are optional."),
+        card.addView(UiKit.body(this, "The microphone hears your commands. Teaching with the camera on "
+                + "saves a visual fingerprint on this device without keeping the viewfinder frame. "
+                + "Photos are saved only if you confirm. Both permissions are optional."),
                 UiKit.matchWrap(8, this));
 
         Button allow = UiKit.primaryButton(this, "Set up camera and microphone");

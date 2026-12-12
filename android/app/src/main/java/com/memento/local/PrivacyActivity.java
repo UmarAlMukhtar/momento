@@ -56,7 +56,7 @@ public final class PrivacyActivity extends Activity {
         storeCard.addView(
                 UiKit.body(
                         this,
-                        "Every place, object, placement, and optional user-confirmed photo is kept in this app's private Android SQLite database and internal files directory. Memento declares no INTERNET permission, sends zero telemetry, and uses zero cloud speech or AI vision."),
+                        "Places, objects, placements, confirmed photos and visual place fingerprints stay in app-private storage. Memento has no Internet permission and sends no telemetry."),
                 UiKit.matchWrap(8, this));
         String migSummary = AssistantPrefs.getMigrationSummary(this);
         if (!migSummary.isEmpty()) {
@@ -69,7 +69,7 @@ public final class PrivacyActivity extends Activity {
         boundaryCard.addView(
                 UiKit.body(
                         this,
-                        "• Camera is off by default and opens only on intentional foreground action or unlocked wake. Stills are taken only when you tap Shutter.\n"
+                        "• The camera opens for an intentional foreground action or unlocked wake. When you teach a place with the camera on, Memento saves a visual fingerprint and discards the viewfinder frame. Photos are saved only when you confirm. Deleting a place removes its fingerprint. JSON exports exclude fingerprints.\n"
                                 + "• Voice uses installed Android on-device English or the bundled Vosk small-en-us-0.15 model in RAM. Audio is never recorded to storage.\n"
                                 + "• Persistent custom-name listening is strictly opt-in, uses an ordinary Android microphone foreground service with a visible mic indicator and ongoing Pause/Stop notification, never auto-starts on boot, and obeys OS/Samsung screen-off and battery limits.\n"
                                 + "• While locked, Memento shows only a generic wake acknowledgement with no private content and asks Android for normal unlock before opening camera or memories.\n"
@@ -134,7 +134,7 @@ public final class PrivacyActivity extends Activity {
 
         new AlertDialog.Builder(this)
                 .setTitle("Delete all local memories?")
-                .setMessage("This permanently removes every place, object, placement, and photo in native storage. Type DELETE to confirm.")
+                .setMessage("This permanently removes all places, objects, placements, photos and visual fingerprints. Type DELETE to confirm.")
                 .setView(wrap)
                 .setPositiveButton("Delete everything", (d, w) -> {
                     if (!"DELETE".equals(input.getText().toString().trim())) {

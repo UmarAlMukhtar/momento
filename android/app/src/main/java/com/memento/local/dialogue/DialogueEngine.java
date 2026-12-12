@@ -154,6 +154,15 @@ public final class DialogueEngine {
         }
     }
 
+    /** A camera turn needs visual resolution even when there is no confident suggestion. */
+    public static final class VisualPlacement {
+        public final String suggestedLocationId;
+
+        public VisualPlacement(String suggestedLocationId) {
+            this.suggestedLocationId = suggestedLocationId;
+        }
+    }
+
     public static final class FollowUp {
         public final FollowUpKind kind;
         public final String question;
@@ -163,6 +172,12 @@ public final class DialogueEngine {
         public final String pendingPlaceName;
         public final MemoryModels.LocationKind pendingLocationKind;
         public final boolean allowTopLevel;
+        private final VisualPlacement visualPlacement;
+
+        public String suggestedLocationId() {
+            return kind == FollowUpKind.CLARIFY_LOCATION && visualPlacement != null
+                    ? visualPlacement.suggestedLocationId : null;
+        }
 
         public FollowUp(
                 FollowUpKind kind,
@@ -173,6 +188,21 @@ public final class DialogueEngine {
                 String pendingPlaceName,
                 MemoryModels.LocationKind pendingLocationKind,
                 boolean allowTopLevel) {
+            this(kind, question, options, pendingObjectName, pendingExistingObjectId,
+                    pendingPlaceName, pendingLocationKind, allowTopLevel, null);
+        }
+
+        private FollowUp(
+                FollowUpKind kind,
+                String question,
+                List<Option> options,
+                String pendingObjectName,
+                String pendingExistingObjectId,
+                String pendingPlaceName,
+                MemoryModels.LocationKind pendingLocationKind,
+                boolean allowTopLevel,
+                VisualPlacement visualPlacement) {
+            this.visualPlacement = visualPlacement;
             this.kind = kind;
             this.question = question;
             this.options = options == null
@@ -506,6 +536,22 @@ public final class DialogueEngine {
             long emittedAt,
             boolean ttsWasActive,
             String wakeNameAtCapture) {
+        return handleUtterance(state, data, rawText, source, requireWake, teachOnlyMode,
+                eventTurnId, emittedAt, ttsWasActive, wakeNameAtCapture, null);
+    }
+
+    public static Transition handleUtterance(
+            State state,
+            MemoryModels.MemorySnapshot data,
+            String rawText,
+            Source source,
+            boolean requireWake,
+            boolean teachOnlyMode,
+            int eventTurnId,
+            long emittedAt,
+            boolean ttsWasActive,
+            String wakeNameAtCapture,
+            VisualPlacement visualPlacement) {
         String text = TextNorm.cleanName(rawText);
         if (text.isEmpty()) return ignore(state, "Empty utterance ignored.");
 
@@ -584,7 +630,7 @@ public final class DialogueEngine {
 
         // 6. Bounded single follow-up phase (MAX 1 follow-up; never loops!).
         if (state.phase == Phase.FOLLOWUP && state.followUp != null) {
-            return resolveFollowUp(state, data, text, emittedAt);
+            return resolveFollowUp(state, data, text, emittedAt, visualPlacement);
         }
 
         // 7. Enforce bounded turns per foreground session.
@@ -649,7 +695,7 @@ public final class DialogueEngine {
         if (source == Source.VOICE && TextNorm.normalize(parsed.objectPhrase).equals("kiss")) {
             if (parsed.kind == CommandParser.IntentKind.REMEMBER && parsed.deicticHere
                     && ("here".equals(parsed.locationPhrase) || "right here".equals(parsed.locationPhrase))) {
-                return askPlacementItem(bumped, data, emittedAt, true);
+                return askPlacementItem(bumped, data, emittedAt, true, visualPlacement);
             }
             if (parsed.kind == CommandParser.IntentKind.RECALL) {
                 List<MemoryModels.ObjectRecord> literal = objectsNamedOrAliased(data, "kiss");
@@ -667,7 +713,7 @@ public final class DialogueEngine {
             return handleTeachCommand(bumped, data, parsed);
         }
         if (parsed.kind == CommandParser.IntentKind.REMEMBER) {
-            return handleRememberCommand(bumped, data, parsed, emittedAt);
+            return handleRememberCommand(bumped, data, parsed, emittedAt, false, visualPlacement);
         }
         if (parsed.kind == CommandParser.IntentKind.RECALL) {
             return handleRecallCommand(bumped, data, parsed);
@@ -740,18 +786,11 @@ public final class DialogueEngine {
             State state,
             MemoryModels.MemorySnapshot data,
             CommandParser.ParsedCommand cmd,
-            long nowEpochMs) {
-        return handleRememberCommand(state, data, cmd, nowEpochMs, false);
-    }
-
-    private static Transition handleRememberCommand(
-            State state,
-            MemoryModels.MemorySnapshot data,
-            CommandParser.ParsedCommand cmd,
             long nowEpochMs,
-            boolean exactNameOnly) {
+            boolean exactNameOnly,
+            VisualPlacement visualPlacement) {
         if (cmd.objectPhrase == null) {
-            return askPlacementItem(state, data, nowEpochMs, false);
+            return askPlacementItem(state, data, nowEpochMs, false, visualPlacement);
         }
         List<MemoryModels.ObjectRecord> objMatches = exactNameOnly
                 ? objectsNamed(data, TextNorm.normalize(cmd.objectPhrase))
@@ -761,6 +800,9 @@ public final class DialogueEngine {
 
         // Unscoped "here" / "there" -> ONLY explicitly confirmed, non-expired activePlaceId; NEVER guesses!
         if (cmd.deicticHere) {
+            if (visualPlacement != null) {
+                return askVisualLocation(state, data, displayObjName, existingObjId, visualPlacement);
+            }
             if (isActivePlaceValid(state, data, nowEpochMs)) {
                 MemoryModels.LocationRecord active = data.findLocation(state.activePlaceId);
                 if (active != null) {
@@ -812,21 +854,36 @@ public final class DialogueEngine {
     }
 
     private static Transition askPlacementItem(
-            State state, MemoryModels.MemorySnapshot data, long nowEpochMs, boolean confirmKeys) {
+            State state, MemoryModels.MemorySnapshot data, long nowEpochMs, boolean confirmKeys,
+            VisualPlacement visualPlacement) {
         boolean placeKnown = isActivePlaceValid(state, data, nowEpochMs);
-        if (!placeKnown && !confirmKeys) {
+        if (!placeKnown && !confirmKeys && visualPlacement == null) {
             return abandon(state, "Choose an active place, then say which item you put there.");
         }
         String question = confirmKeys ? "Did you mean keys here?" : "Which item did you put here?";
         int nextTurn = state.turnId + 1;
         FollowUpKind kind = confirmKeys ? FollowUpKind.CONFIRM_KEYS_PLACEMENT : FollowUpKind.CLARIFY_PLACEMENT_ITEM;
         FollowUp followUp = new FollowUp(kind, question,
-                Collections.emptyList(), null, null, null, null, false);
+                Collections.emptyList(), null, null, null, null, false, visualPlacement);
         State next = new State(Phase.FOLLOWUP, state.wakeName, state.activePlaceId,
                 state.activePlaceConfirmedAtMs, nextTurn, 0L, state.turnsUsed,
                 state.rearmAfterConversation, state.lastUtterance, question, question,
                 followUp, null, null, null, false);
         return new Transition(next, Effect.speak(question, true, nextTurn));
+    }
+
+    private static Transition askVisualLocation(
+            State state,
+            MemoryModels.MemorySnapshot data,
+            String objectName,
+            String existingObjectId,
+            VisualPlacement visualPlacement) {
+        MemoryModels.LocationRecord match = data.findLocation(visualPlacement.suggestedLocationId);
+        String question = match == null
+                ? "Where should I remember your " + recallLabel(objectName) + "?"
+                : "Save your " + recallLabel(objectName) + " " + recallPlace(match, data.locationPath(match.id)) + "?";
+        return askClarifyLocation(state, data, objectName, existingObjectId, data.locations,
+                question, visualPlacement);
     }
 
     private static Transition askClarifyLocation(
@@ -836,6 +893,17 @@ public final class DialogueEngine {
             String existingObjId,
             List<MemoryModels.LocationRecord> candidates,
             String question) {
+        return askClarifyLocation(state, data, objectName, existingObjId, candidates, question, null);
+    }
+
+    private static Transition askClarifyLocation(
+            State state,
+            MemoryModels.MemorySnapshot data,
+            String objectName,
+            String existingObjId,
+            List<MemoryModels.LocationRecord> candidates,
+            String question,
+            VisualPlacement visualPlacement) {
         if (candidates.isEmpty()) {
             int nextTurn = state.turnId + 1;
             boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
@@ -859,7 +927,8 @@ public final class DialogueEngine {
                 existingObjId,
                 null,
                 null,
-                false);
+                false,
+                visualPlacement);
         State next = new State(
                 Phase.FOLLOWUP, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
                 nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
@@ -988,26 +1057,29 @@ public final class DialogueEngine {
             State state,
             MemoryModels.MemorySnapshot data,
             String answer,
-            long nowEpochMs) {
+            long nowEpochMs,
+            VisualPlacement visualPlacement) {
         FollowUp fu = state.followUp;
+        VisualPlacement placement = fu.visualPlacement != null ? fu.visualPlacement : visualPlacement;
         String cleanAnswer = TextNorm.cleanName(answer);
 
         if (fu.kind == FollowUpKind.CONFIRM_KEYS_PLACEMENT) {
             if (isYesConfirmation(cleanAnswer)
                     || "keys".equals(TextNorm.normalize(CommandParser.placementItemAnswer(cleanAnswer)))) {
                 return handleRememberCommand(state, data,
-                        CommandParser.ParsedCommand.remember("Keys", "here", true, false), nowEpochMs, true);
+                        CommandParser.ParsedCommand.remember("Keys", "here", true, false),
+                        nowEpochMs, true, placement);
             }
             return abandon(state, "No item was saved.");
         }
 
         if (fu.kind == FollowUpKind.CLARIFY_PLACEMENT_ITEM) {
             String item = CommandParser.placementItemAnswer(cleanAnswer);
-            if (item.isEmpty() || !isActivePlaceValid(state, data, nowEpochMs)) {
+            if (item.isEmpty() || (placement == null && !isActivePlaceValid(state, data, nowEpochMs))) {
                 return abandon(state, "No item was saved. Say the item and its place to try again.");
             }
             return handleRememberCommand(state, data, CommandParser.ParsedCommand.remember(item, "here", true, false),
-                    nowEpochMs);
+                    nowEpochMs, false, placement);
         }
 
         if (fu.kind == FollowUpKind.CLARIFY_PARENT) {
@@ -1023,7 +1095,16 @@ public final class DialogueEngine {
         }
 
         if (fu.kind == FollowUpKind.CLARIFY_LOCATION) {
-            MemoryModels.LocationRecord matched = matchUniqueLocationFromOptions(data, fu.options, cleanAnswer);
+            MemoryModels.LocationRecord matched;
+            if (fu.visualPlacement == null) {
+                matched = matchUniqueLocationFromOptions(data, fu.options, cleanAnswer);
+            } else if (isNoConfirmation(cleanAnswer)) {
+                return abandon(state, "No item was saved.");
+            } else if (isYesConfirmation(cleanAnswer)) {
+                matched = data.findLocation(fu.visualPlacement.suggestedLocationId);
+            } else {
+                matched = matchExplicitVisualLocation(data, cleanAnswer);
+            }
             if (matched != null) {
                 return authorizeRemember(state, data, fu.pendingObjectName, fu.pendingExistingObjectId, matched);
             }
@@ -1194,6 +1275,23 @@ public final class DialogueEngine {
             }
         }
         return !exact.isEmpty() ? exact : fuzzy;
+    }
+
+    private static MemoryModels.LocationRecord matchExplicitVisualLocation(
+            MemoryModels.MemorySnapshot data, String answer) {
+        String phrase = answer.replaceFirst("(?i)^(?:on|in|at|by)\\s+", "")
+                .replaceFirst("(?i)^your\\s+", "");
+        String name = TextNorm.normalize(TextNorm.stripPossessive(phrase));
+        if (name.isEmpty()) return null;
+        MemoryModels.LocationRecord match = null;
+        for (MemoryModels.LocationRecord location : data.locations) {
+            if (name.equals(TextNorm.normalize(location.name))
+                    || name.equals(TextNorm.normalize(data.locationPath(location.id)))) {
+                if (match != null) return null;
+                match = location;
+            }
+        }
+        return match;
     }
 
     private static MemoryModels.LocationRecord matchUniqueLocationFromOptions(

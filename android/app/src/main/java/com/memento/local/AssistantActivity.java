@@ -29,6 +29,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -39,11 +40,15 @@ import android.widget.Toast;
 
 import com.memento.local.data.MemoryModels;
 import com.memento.local.data.SqliteMemoryRepository;
+import com.memento.local.dialogue.CommandParser;
 import com.memento.local.dialogue.DialogueEngine;
+import com.memento.local.vision.PlaceVision;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Full-screen quiet native Android Camera2 + pulsing microphone offline assistant.
@@ -80,6 +85,22 @@ public final class AssistantActivity extends Activity {
     private Runnable playbackTimeout;
     private String coverLocationId; // non-null when launched strictly to capture a place cover
     private boolean cameraWanted = true;
+    private boolean previewReady;
+    private String explicitlySelectedPlace;
+    private static final int VISION_FRAME_SIZE = 224;
+    private static final int VISION_MAX_FRAME_EDGE = 448;
+    private static final long ENROLLMENT_WAIT_MS = 1000L;
+    private static final long PREVIEW_WAIT_MS = 450L;
+    private static final long MATCH_TIMEOUT_MS = 1400L;
+    private final ExecutorService visionExecutor = Executors.newSingleThreadExecutor();
+    // Accessed only on visionExecutor, including shutdown.
+    private PlaceVision placeVision;
+    private Runnable frameWait;
+    private Runnable enrollWait;
+    private boolean pendingVisualPlacement;
+    private Runnable matchTimeout;
+    private long matchToken;
+    private boolean matchingPlace;
     private boolean awaitingPermission;
     private boolean micListening;
     private int activeVoiceGeneration;
@@ -163,6 +184,7 @@ public final class AssistantActivity extends Activity {
         cameraController = new NativeCameraController(this, repository.getPhotoStore(), new NativeCameraController.Listener() {
             @Override
             public void onCameraReady() {
+                previewReady = true;
                 cameraOffCurtain.setVisibility(View.GONE);
                 shutterButton.setVisibility(View.VISIBLE);
                 proceedToVoiceAfterCamera();
@@ -170,6 +192,7 @@ public final class AssistantActivity extends Activity {
 
             @Override
             public void onCameraStopped() {
+                previewReady = false;
                 cameraOffCurtain.setVisibility(View.VISIBLE);
                 shutterButton.setVisibility(View.INVISIBLE);
             }
@@ -177,6 +200,7 @@ public final class AssistantActivity extends Activity {
             @Override
             public void onCameraError(String message) {
                 cameraWanted = false;
+                previewReady = false;
                 cameraOffCurtain.setVisibility(View.VISIBLE);
                 shutterButton.setVisibility(View.INVISIBLE);
                 setStatusLabel("Camera off", UiKit.INK_MUTED);
@@ -695,7 +719,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void startListeningTurn() {
-        if (!foreground || typedOnlyMode || keyboardOpen || isFinishing() || closingViaFarewell || awaitingPermission
+        if (!foreground || typedOnlyMode || keyboardOpen || matchingPlace || isFinishing() || closingViaFarewell || awaitingPermission
                 || reviewOverlay.getVisibility() == View.VISIBLE
                 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
         if (ttsSpeaking) return;
@@ -827,6 +851,45 @@ public final class AssistantActivity extends Activity {
             DialogueEngine.Source source,
             boolean requireWake,
             int eventTurnId) {
+        if (eventTurnId != dialogueState.turnId || !foreground || isFinishing()) return;
+        cancelVisualMatch();
+        WakeMatcher.MatchResult wake = WakeMatcher.matchLeadingWake(text, dialogueState.wakeName);
+        CommandParser.ParsedCommand parsed = CommandParser.parse(wake.matched ? wake.remainder : text);
+        if (typedOnlyMode || !parsed.deicticHere || teachOnlyMode) {
+            dispatchUtterance(text, source, requireWake, eventTurnId, null);
+            return;
+        }
+        String selectedPlace = explicitlySelectedPlace;
+        explicitlySelectedPlace = null;
+        if (selectedPlace != null && selectedPlace.equals(dialogueState.activePlaceId)
+                && DialogueEngine.isActivePlaceValid(dialogueState, repository.loadSnapshot(), System.currentTimeMillis())) {
+            dispatchUtterance(text, source, requireWake, eventTurnId, null);
+            return;
+        }
+
+        matchingPlace = true;
+        long token = matchToken;
+        long previewDeadline = SystemClock.elapsedRealtime() + PREVIEW_WAIT_MS;
+        frameWait = new Runnable() {
+            @Override
+            public void run() {
+                if (frameWait != this || token != matchToken || !foreground || isFinishing()
+                        || eventTurnId != dialogueState.turnId) return;
+                if (cameraWanted && !cameraController.hasFreshPreviewFrame()
+                        && SystemClock.elapsedRealtime() < previewDeadline) {
+                    mainHandler.postDelayed(this, 45L);
+                    return;
+                }
+                frameWait = null;
+                matchVisiblePlace(text, source, requireWake, eventTurnId, token);
+            }
+        };
+        frameWait.run();
+    }
+
+    private void dispatchUtterance(String text, DialogueEngine.Source source, boolean requireWake,
+            int eventTurnId, DialogueEngine.VisualPlacement visualPlacement) {
+        if (visualPlacement != null) pendingVisualPlacement = true;
         DialogueEngine.Transition tr = DialogueEngine.handleUtterance(
                 dialogueState,
                 repository.loadSnapshot(),
@@ -837,8 +900,146 @@ public final class AssistantActivity extends Activity {
                 eventTurnId,
                 System.currentTimeMillis(),
                 ttsSpeaking,
-                source == DialogueEngine.Source.VOICE ? voiceCaptureWakeName : dialogueState.wakeName);
+                source == DialogueEngine.Source.VOICE ? voiceCaptureWakeName : dialogueState.wakeName,
+                visualPlacement);
         applyTransition(tr);
+    }
+
+    private void matchVisiblePlace(String text, DialogueEngine.Source source,
+            boolean requireWake, int turnId, long token) {
+        long previewGeneration = cameraController.getPreviewGeneration();
+        Bitmap frame = captureVisionFrame();
+        if (frame == null) {
+            finishVisualMatch(text, source, requireWake, turnId, token, null);
+            return;
+        }
+        setStatusLabel("Checking place", UiKit.INK_SOFT);
+        matchTimeout = () -> finishVisualMatch(text, source, requireWake, turnId, token, null);
+        mainHandler.postDelayed(matchTimeout, MATCH_TIMEOUT_MS);
+        visionExecutor.execute(() -> {
+            long started = SystemClock.elapsedRealtime();
+            String suggestion = null;
+            try {
+                float[] current = vision().embed(frame);
+                if (current != null) {
+                    suggestion = PlaceVision.suggest(current, repository.loadPlaceSignatures());
+                }
+            } catch (RuntimeException unavailable) {
+                // Safe fallback is a place question.
+            } finally {
+                frame.recycle();
+            }
+            Log.i("MementoVision", "match_ms=" + (SystemClock.elapsedRealtime() - started)
+                    + " suggested=" + (suggestion != null));
+            String matchedId = suggestion;
+            mainHandler.post(() -> {
+                String result = cameraWanted && previewGeneration == cameraController.getPreviewGeneration()
+                        ? matchedId : null;
+                finishVisualMatch(text, source, requireWake, turnId, token, result);
+            });
+        });
+    }
+
+    private void finishVisualMatch(String text, DialogueEngine.Source source, boolean requireWake,
+            int turnId, long token, String suggestion) {
+        if (!foreground || isFinishing() || token != matchToken || turnId != dialogueState.turnId) return;
+        cancelVisualMatch();
+        setStatusLabel("Ready", UiKit.INK_SOFT);
+        dispatchUtterance(text, source, requireWake, turnId,
+                new DialogueEngine.VisualPlacement(suggestion));
+    }
+
+    private void cancelVisualMatch() {
+        matchToken++;
+        if (matchingPlace) setStatusLabel("Ready", UiKit.INK_SOFT);
+        matchingPlace = false;
+        if (frameWait != null) mainHandler.removeCallbacks(frameWait);
+        if (matchTimeout != null) mainHandler.removeCallbacks(matchTimeout);
+        frameWait = null;
+        matchTimeout = null;
+    }
+
+    private Bitmap captureVisionFrame() {
+        if (!previewReady || !cameraWanted || !foreground || typedOnlyMode || !viewfinder.isAvailable()
+                || !cameraController.hasFreshPreviewFrame() || reviewOverlay.getVisibility() == View.VISIBLE) return null;
+        int width = viewfinder.getWidth();
+        int height = viewfinder.getHeight();
+        if (width <= 0 || height <= 0) return null;
+        float scale = Math.min(VISION_FRAME_SIZE / (float) Math.min(width, height),
+                VISION_MAX_FRAME_EDGE / (float) Math.max(width, height));
+        try {
+            return viewfinder.getBitmap(Math.max(1, Math.round(width * scale)),
+                    Math.max(1, Math.round(height * scale)));
+        } catch (RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private PlaceVision vision() {
+        if (placeVision == null) placeVision = new PlaceVision(getApplicationContext());
+        return placeVision;
+    }
+
+    private void enrollVisiblePlace(String placeId) {
+        if (typedOnlyMode) return;
+        cancelEnrollmentWait();
+        int turnId = dialogueState.turnId;
+        long deadline = SystemClock.elapsedRealtime() + ENROLLMENT_WAIT_MS;
+        enrollWait = new Runnable() {
+            @Override
+            public void run() {
+                if (enrollWait != this) return;
+                if (!foreground || isFinishing() || turnId != dialogueState.turnId) {
+                    enrollWait = null;
+                    return;
+                }
+                Bitmap frame = captureVisionFrame();
+                if (frame != null) {
+                    enrollWait = null;
+                    saveVisualCue(placeId, turnId, frame);
+                } else if (cameraWanted && SystemClock.elapsedRealtime() < deadline) {
+                    mainHandler.postDelayed(this, 70L);
+                } else {
+                    enrollWait = null;
+                    showVisualCueResult(turnId, false);
+                }
+            }
+        };
+        enrollWait.run();
+    }
+
+    private void cancelEnrollmentWait() {
+        if (enrollWait == null) return;
+        mainHandler.removeCallbacks(enrollWait);
+        enrollWait = null;
+    }
+
+    private void saveVisualCue(String placeId, int turnId, Bitmap frame) {
+        visionExecutor.execute(() -> {
+            long started = SystemClock.elapsedRealtime();
+            boolean saved = false;
+            try {
+                float[] signature = vision().embed(frame);
+                if (signature != null) {
+                    saved = repository.savePlaceSignature(placeId, signature);
+                }
+            } catch (RuntimeException unavailable) {
+                // The explicitly taught name remains usable without a visual cue.
+            } finally {
+                frame.recycle();
+            }
+            Log.i("MementoVision", "teach_ms=" + (SystemClock.elapsedRealtime() - started) + " saved=" + saved);
+            boolean cueSaved = saved;
+            mainHandler.post(() -> showVisualCueResult(turnId, cueSaved));
+        });
+    }
+
+    private void showVisualCueResult(int turnId, boolean saved) {
+        if (foreground && !isFinishing() && dialogueState.turnId == turnId) {
+            Toast.makeText(this, saved ? "Visual cue saved"
+                    : "Name saved. Point the camera at the place and teach it again to save a visual cue.",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void applyTransition(DialogueEngine.Transition tr) {
@@ -848,12 +1049,19 @@ public final class AssistantActivity extends Activity {
         }
 
         if (tr.effect.kind == DialogueEngine.EffectKind.COMMIT_TEACH && tr.effect.proposal != null) {
+            pendingVisualPlacement = false;
             commitTeachProposal(tr.effect.proposal);
             return;
         }
         if (tr.effect.kind == DialogueEngine.EffectKind.COMMIT_REMEMBER && tr.effect.proposal != null) {
-            commitRememberProposal(tr.effect.proposal);
+            boolean updatePlace = pendingVisualPlacement;
+            pendingVisualPlacement = false;
+            commitRememberProposal(tr.effect.proposal, updatePlace);
             return;
+        }
+        if (dialogueState.phase != DialogueEngine.Phase.FOLLOWUP
+                && dialogueState.phase != DialogueEngine.Phase.CONFIRMING) {
+            pendingVisualPlacement = false;
         }
         if (tr.effect.kind == DialogueEngine.EffectKind.FAREWELL_CLOSE) {
             // Immediate clean close on "OK, bye Nova": release Camera2 + mic right now,
@@ -904,6 +1112,8 @@ public final class AssistantActivity extends Activity {
             DialogueEngine.Transition done = DialogueEngine.commitSucceeded(
                     dialogueState, msg, msg, saved.id, nowMs);
             dialogueState = done.state;
+            explicitlySelectedPlace = null;
+            enrollVisiblePlace(saved.id);
             if (activePlaceBtn != null) activePlaceBtn.setText(formatActivePlaceLabel());
             renderDialogueState();
             speakReply(done.effect.speakText, done.effect.listenAfter, done.effect.turnId);
@@ -912,7 +1122,7 @@ public final class AssistantActivity extends Activity {
         }
     }
 
-    private void commitRememberProposal(DialogueEngine.Proposal prop) {
+    private void commitRememberProposal(DialogueEngine.Proposal prop, boolean updatePlace) {
         try {
             repository.recordPlacement(
                     prop.objectName,
@@ -925,8 +1135,11 @@ public final class AssistantActivity extends Activity {
             attachedPhoto = null; // Ownership transferred to DB
             String msg = "Saved your " + prop.objectName + " at " + prop.locationPath + ".";
             String spoken = msg.replace(" → ", ", ");
+            long now = System.currentTimeMillis();
+            String confirmedPlace = updatePlace ? prop.locationId : null;
+            if (confirmedPlace != null) AssistantPrefs.setActivePlaceId(this, confirmedPlace, now);
             DialogueEngine.Transition done = DialogueEngine.commitSucceeded(
-                    dialogueState, msg, spoken, null, System.currentTimeMillis());
+                    dialogueState, msg, spoken, confirmedPlace, now);
             dialogueState = done.state;
             if (activePlaceBtn != null) activePlaceBtn.setText(formatActivePlaceLabel());
             renderDialogueState();
@@ -1007,6 +1220,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void cancelSpokenReply() {
+        cancelVisualMatch();
         clearDeferredReply();
         clearPlaybackTimeout();
         pendingListenTurnId = -1;
@@ -1069,17 +1283,7 @@ public final class AssistantActivity extends Activity {
         }
 
         if (dialogueState.phase == DialogueEngine.Phase.FOLLOWUP && dialogueState.followUp != null) {
-            for (DialogueEngine.Option opt : dialogueState.followUp.options) {
-                Button optBtn = UiKit.chipButton(this, opt.fullPath, false);
-                optBtn.setOnClickListener(v -> {
-                    stopActiveMicSilently();
-                    applyTransition(DialogueEngine.selectOption(dialogueState, repository.loadSnapshot(), opt.id));
-                });
-                dynamicActionBox.addView(optBtn, UiKit.matchWrap(6, this));
-            }
-            Button skipBtn = UiKit.secondaryButton(this, "Skip / Cancel");
-            skipBtn.setOnClickListener(v -> stopAndAbandon());
-            dynamicActionBox.addView(skipBtn, UiKit.matchWrap(8, this));
+            renderFollowUpChoices();
             return;
         }
 
@@ -1111,6 +1315,53 @@ public final class AssistantActivity extends Activity {
         }
     }
 
+    private void renderFollowUpChoices() {
+        int turnId = dialogueState.turnId;
+        LinearLayout choices = new LinearLayout(this);
+        choices.setGravity(Gravity.CENTER);
+        if (dialogueState.followUp.suggestedLocationId() != null) {
+            addChoiceChip(choices, "Yes", true, () -> respondToSuggestion(turnId, "yes"));
+            addChoiceChip(choices, "No", false, () -> respondToSuggestion(turnId, "no"));
+            dynamicActionBox.addView(choices, UiKit.matchWrap(8, this));
+            return;
+        }
+
+        for (DialogueEngine.Option option : dialogueState.followUp.options) {
+            addChoiceChip(choices, option.fullPath, false, () -> {
+                if (dialogueState.turnId != turnId) return;
+                cancelSpokenReply();
+                stopActiveMicSilently();
+                applyTransition(DialogueEngine.selectOption(dialogueState, repository.loadSnapshot(), option.id));
+            });
+        }
+        addChoiceChip(choices, "Cancel", false, this::stopAndAbandon);
+        HorizontalScrollView strip = new HorizontalScrollView(this);
+        strip.setFillViewport(true);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.addView(choices);
+        dynamicActionBox.addView(strip, UiKit.matchWrap(8, this));
+    }
+
+    private void addChoiceChip(LinearLayout row, String text, boolean highlighted, Runnable action) {
+        Button chip = UiKit.chipButton(this, text, highlighted);
+        chip.setMinimumHeight(UiKit.dp(this, 48));
+        chip.setSingleLine(true);
+        chip.setMaxWidth(UiKit.dp(this, 200));
+        chip.setEllipsize(TextUtils.TruncateAt.END);
+        chip.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 48));
+        params.setMarginEnd(UiKit.dp(this, 8));
+        row.addView(chip, params);
+    }
+
+    private void respondToSuggestion(int turnId, String response) {
+        if (dialogueState.turnId != turnId) return;
+        cancelSpokenReply();
+        stopActiveMicSilently();
+        processUtteranceWithTurn(response, DialogueEngine.Source.TYPED, false, turnId);
+    }
+
     private void pickActivePlace() {
         MemoryModels.MemorySnapshot snap = repository.loadSnapshot();
         List<MemoryModels.LocationNode> nodes = snap.flattenLocations();
@@ -1129,6 +1380,8 @@ public final class AssistantActivity extends Activity {
                     } else {
                         AssistantPrefs.setActivePlaceId(this, chosenId, nowMs);
                     }
+                    cancelVisualMatch();
+                    explicitlySelectedPlace = chosenId;
                     dialogueState = DialogueEngine.setActivePlace(dialogueState, chosenId, nowMs);
                     if (activePlaceBtn != null) activePlaceBtn.setText(formatActivePlaceLabel());
                 })
@@ -1164,6 +1417,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void stopAndAbandon() {
+        pendingVisualPlacement = false;
         cancelSpokenReply();
         stopActiveMicSilently();
         if (attachedPhoto != null) {
@@ -1198,6 +1452,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void closeSessionCleanly() {
+        cancelEnrollmentWait();
         cancelSpokenReply();
         stopActiveMicSilently();
         cameraController.stop();
@@ -1229,6 +1484,9 @@ public final class AssistantActivity extends Activity {
             case "Transcribing…":
                 label = "Transcribing";
                 break;
+            case "Checking place":
+                label = "Checking place";
+                break;
             case "Speaking":
                 label = "Speaking";
                 break;
@@ -1256,6 +1514,7 @@ public final class AssistantActivity extends Activity {
                 cameraController.start(viewfinder);
             } else {
                 cameraWanted = false;
+                previewReady = false;
                 cameraOffCurtain.setVisibility(View.VISIBLE);
                 setStatusLabel("Camera off", UiKit.INK_MUTED);
                 if (coverLocationId != null) {
@@ -1281,6 +1540,14 @@ public final class AssistantActivity extends Activity {
     @Override
     protected void onStop() {
         foreground = false;
+        previewReady = false;
+        explicitlySelectedPlace = null;
+        if (matchingPlace || pendingVisualPlacement) {
+            dialogueState = DialogueEngine.abandon(dialogueState, "Try that again with the camera open.").state;
+            renderDialogueState();
+        }
+        pendingVisualPlacement = false;
+        cancelEnrollmentWait();
         cancelSpokenReply();
         if (cameraController != null && !awaitingPermission) {
             stopActiveMicSilently();
@@ -1333,6 +1600,12 @@ public final class AssistantActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        cancelEnrollmentWait();
+        cancelVisualMatch();
+        visionExecutor.execute(() -> {
+            if (placeVision != null) placeVision.close();
+        });
+        visionExecutor.shutdown();
         mainHandler.removeCallbacksAndMessages(null);
         setOrbInactive();
         if (cameraController != null) cameraController.stop();
