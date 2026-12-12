@@ -2,7 +2,6 @@ package com.memento.local;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.KeyguardManager;
 import android.app.role.RoleManager;
 import android.content.Intent;
@@ -401,16 +400,16 @@ public final class MainActivity extends Activity {
             rebuildHome();
             LegacyWebViewMigrator.runConsentGatedMigration(this, repository, result -> {
                 migrationRunning = false;
+                rebuildHome();
                 if (result.ok) {
-                    Toast.makeText(this, result.summary, Toast.LENGTH_LONG).show();
+                    AppNotice.show(this, result.summary, Toast.LENGTH_LONG);
                 } else {
-                    new AlertDialog.Builder(this)
+                    new AppDialog.Builder(this)
                             .setTitle("Migration could not be validated")
                             .setMessage(result.error + "\n\nYour original store was not cleared. You can retry anytime.")
                             .setPositiveButton("OK", null)
                             .show();
                 }
-                rebuildHome();
             });
         });
         card.addView(importBtn, UiKit.matchWrap(12, this));
@@ -512,20 +511,14 @@ public final class MainActivity extends Activity {
         input.setText(AssistantPrefs.getWakeName(this));
         input.setSelection(input.getText().length());
 
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        int p = UiKit.dp(this, 20);
-        wrap.setPadding(p, p, p, p);
-        wrap.addView(input);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Rename wake word")
-                .setMessage("Old wake names are immediately ignored once changed.")
-                .setView(wrap)
+        new AppDialog.Builder(this)
+                .setTitle("Change wake name")
+                .setMessage("Your old wake name will stop working.")
+                .setView(input)
                 .setPositiveButton("Save", (d, w) -> {
                     String saved = AssistantPrefs.setWakeName(this, input.getText().toString());
                     if (saved.isEmpty()) {
-                        Toast.makeText(this, "Use at least two letters.", Toast.LENGTH_SHORT).show();
+                        AppNotice.show(this, "Use at least two letters.", Toast.LENGTH_SHORT);
                         return;
                     }
                     if (MementoWakeService.isServiceRunning()) {
@@ -556,7 +549,7 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        Toast.makeText(this, "Android Assistant settings are unavailable on this device.", Toast.LENGTH_SHORT).show();
+        AppNotice.show(this, "Android Assistant settings are unavailable on this device.", Toast.LENGTH_SHORT);
     }
 
     private void requestStartPersistentWake() {
@@ -586,10 +579,10 @@ public final class MainActivity extends Activity {
                 startService(intent);
             }
         } catch (SecurityException | IllegalStateException restricted) {
-            Toast.makeText(
+            AppNotice.show(
                     this,
                     "Android restricted starting the microphone foreground service right now.",
-                    Toast.LENGTH_LONG).show();
+                    Toast.LENGTH_LONG);
         }
         refreshDynamicSections();
     }
@@ -619,8 +612,8 @@ public final class MainActivity extends Activity {
                 startWakeServiceNow();
             } else {
                 if (AssistantPrefs.isOnboardingWakeOffer(this)) finishOnboarding(false);
-                Toast.makeText(this, "Allow microphone and notifications to enable hands-free wake.",
-                        Toast.LENGTH_LONG).show();
+                AppNotice.show(this, "Allow microphone and notifications to enable hands-free wake.",
+                        Toast.LENGTH_LONG);
             }
         }
     }

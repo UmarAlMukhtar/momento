@@ -1,7 +1,6 @@
 package com.memento.local;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -117,34 +116,29 @@ public final class PrivacyActivity extends Activity {
                 String json = repository.exportBackupJson();
                 out.write(json.getBytes(StandardCharsets.UTF_8));
                 out.flush();
-                Toast.makeText(this, "Saved local JSON backup.", Toast.LENGTH_LONG).show();
+                AppNotice.show(this, "Saved local JSON backup.", Toast.LENGTH_LONG);
             } catch (Exception failed) {
-                Toast.makeText(this, "Export failed: " + failed.getMessage(), Toast.LENGTH_LONG).show();
+                AppNotice.show(this, "Export failed: " + failed.getMessage(), Toast.LENGTH_LONG);
             }
         }
     }
 
     private void confirmDeleteAll() {
         EditText input = UiKit.input(this, "Type DELETE");
-        LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        int p = UiKit.dp(this, 18);
-        wrap.setPadding(p, p, p, p);
-        wrap.addView(input);
 
-        new AlertDialog.Builder(this)
+        new AppDialog.Builder(this)
                 .setTitle("Delete all local memories?")
                 .setMessage("This permanently removes all places, objects, placements, photos and visual fingerprints. Type DELETE to confirm.")
-                .setView(wrap)
+                .setView(input)
                 .setPositiveButton("Delete everything", (d, w) -> {
                     if (!"DELETE".equals(input.getText().toString().trim())) {
-                        Toast.makeText(this, "Type DELETE exactly to confirm.", Toast.LENGTH_SHORT).show();
+                        AppNotice.show(this, "Type DELETE exactly to confirm.", Toast.LENGTH_SHORT);
                         return;
                     }
                     repository.clearAll();
                     AssistantPrefs.clearActivePlace(this);
                     refreshCounts();
-                    Toast.makeText(this, "All local memories deleted.", Toast.LENGTH_LONG).show();
+                    AppNotice.show(this, "All local memories deleted.", Toast.LENGTH_LONG);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();

@@ -2,7 +2,6 @@ package com.memento.local;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.KeyguardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -33,7 +32,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -206,7 +204,7 @@ public final class AssistantActivity extends Activity {
                 shutterButton.setVisibility(View.INVISIBLE);
                 setStatusLabel("Camera off", UiKit.INK_MUTED);
                 if (coverLocationId != null) {
-                    Toast.makeText(AssistantActivity.this, message, Toast.LENGTH_LONG).show();
+                    AppNotice.show(AssistantActivity.this, message, Toast.LENGTH_LONG);
                 } else {
                     proceedToVoiceAfterCamera();
                 }
@@ -465,17 +463,15 @@ public final class AssistantActivity extends Activity {
     }
 
     private void showSessionMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, cameraWanted ? "Turn camera off" : "Turn camera on");
-        if (coverLocationId == null) {
-            menu.getMenu().add(0, 2, 1, (AssistantPrefs.isMuted(this) ? "Unmute " : "Mute ") + dialogueState.wakeName);
-        }
-        menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 1) toggleCamera();
+        String cameraAction = cameraWanted ? "Turn camera off" : "Turn camera on";
+        String[] labels = coverLocationId != null
+                ? new String[] {cameraAction}
+                : new String[] {cameraAction,
+                        (AssistantPrefs.isMuted(this) ? "Unmute " : "Mute ") + dialogueState.wakeName};
+        PlaceMenu.show(anchor, labels, -1, true, index -> {
+            if (index == 0) toggleCamera();
             else toggleMute();
-            return true;
         });
-        menu.show();
     }
 
     private void buildKeyboardControls() {
@@ -649,7 +645,7 @@ public final class AssistantActivity extends Activity {
             repository.setLocationCover(
                     coverLocationId,
                     new MemoryModels.PlaceCover(chosen, Instant.now().toString()));
-            Toast.makeText(this, "Saved user-confirmed place cover.", Toast.LENGTH_SHORT).show();
+            setResult(RESULT_OK);
             finish();
             return;
         }
@@ -659,7 +655,7 @@ public final class AssistantActivity extends Activity {
         }
         attachedPhoto = chosen;
         dialogueState = DialogueEngine.attachPhoto(dialogueState, chosen);
-        Toast.makeText(this, "Photo ready to attach when you confirm saving.", Toast.LENGTH_SHORT).show();
+        AppNotice.show(this, "Photo ready to attach when you confirm saving.", Toast.LENGTH_SHORT);
         renderDialogueState();
         if (cameraWanted) cameraController.start(viewfinder);
     }
@@ -1036,9 +1032,9 @@ public final class AssistantActivity extends Activity {
 
     private void showVisualCueResult(int turnId, boolean saved) {
         if (foreground && !isFinishing() && dialogueState.turnId == turnId) {
-            Toast.makeText(this, saved ? "Visual cue saved"
+            AppNotice.show(this, saved ? "Visual cue saved"
                     : "Name saved. Point the camera at the place and teach it again to save a visual cue.",
-                    Toast.LENGTH_SHORT).show();
+                    Toast.LENGTH_SHORT);
         }
     }
 
@@ -1204,7 +1200,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void showVoiceNotice(String notice) {
-        Toast.makeText(this, notice, Toast.LENGTH_SHORT).show();
+        AppNotice.show(this, notice, Toast.LENGTH_SHORT);
     }
 
     private void clearDeferredReply() {
@@ -1363,29 +1359,34 @@ public final class AssistantActivity extends Activity {
     }
 
     private void pickActivePlace() {
+        if (activePlaceBtn == null || !activePlaceBtn.isAttachedToWindow() || dialogueState == null) return;
         MemoryModels.MemorySnapshot snap = repository.loadSnapshot();
         List<MemoryModels.LocationNode> nodes = snap.flattenLocations();
+        String selectedId = DialogueEngine.isActivePlaceValid(dialogueState, snap, System.currentTimeMillis())
+                ? dialogueState.activePlaceId : null;
         String[] labels = new String[nodes.size() + 1];
-        labels[0] = "None (do not guess)";
+        int selectedIndex = nodes.size();
         for (int i = 0; i < nodes.size(); i++) {
-            labels[i + 1] = nodes.get(i).path;
+            MemoryModels.LocationNode node = nodes.get(i);
+            labels[i] = node.path;
+            if (node.location.id.equals(selectedId)) selectedIndex = i;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Confirmed active place (for \"here\" / \"there\")")
-                .setItems(labels, (d, which) -> {
-                    String chosenId = which == 0 ? null : nodes.get(which - 1).location.id;
-                    long nowMs = System.currentTimeMillis();
-                    if (chosenId == null) {
-                        AssistantPrefs.clearActivePlace(this);
-                    } else {
-                        AssistantPrefs.setActivePlaceId(this, chosenId, nowMs);
-                    }
-                    cancelVisualMatch();
-                    explicitlySelectedPlace = chosenId;
-                    dialogueState = DialogueEngine.setActivePlace(dialogueState, chosenId, nowMs);
-                    if (activePlaceBtn != null) activePlaceBtn.setText(formatActivePlaceLabel());
-                })
-                .show();
+        labels[nodes.size()] = "No place";
+        PlaceMenu.showPlaces(activePlaceBtn, labels, selectedIndex,
+                index -> chooseActivePlace(index == nodes.size() ? null : nodes.get(index).location.id));
+    }
+
+    private void chooseActivePlace(String chosenId) {
+        long nowMs = System.currentTimeMillis();
+        if (chosenId == null) {
+            AssistantPrefs.clearActivePlace(this);
+        } else {
+            AssistantPrefs.setActivePlaceId(this, chosenId, nowMs);
+        }
+        cancelVisualMatch();
+        explicitlySelectedPlace = chosenId;
+        dialogueState = DialogueEngine.setActivePlace(dialogueState, chosenId, nowMs);
+        if (activePlaceBtn != null) activePlaceBtn.setText(formatActivePlaceLabel());
     }
 
     private String formatActivePlaceLabel() {
@@ -1518,7 +1519,7 @@ public final class AssistantActivity extends Activity {
                 cameraOffCurtain.setVisibility(View.VISIBLE);
                 setStatusLabel("Camera off", UiKit.INK_MUTED);
                 if (coverLocationId != null) {
-                    Toast.makeText(this, "Camera permission denied. No cover photo was saved.", Toast.LENGTH_LONG).show();
+                    setResult(RESULT_FIRST_USER);
                     finish();
                 } else {
                     proceedToVoiceAfterCamera();

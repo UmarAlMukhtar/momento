@@ -1,23 +1,23 @@
 package com.memento.local;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -37,9 +37,12 @@ import java.util.Locale;
  *   confirmation before every deletion.
  */
 public final class LibraryActivity extends Activity {
+    private static final int REQUEST_PLACE_COVER = 4301;
+
     private SqliteMemoryRepository repository;
     private boolean showingPlaces = true;
     private String searchQuery = "";
+    private int pendingCoverResult = RESULT_CANCELED;
 
     private Button placesTabBtn;
     private Button objectsTabBtn;
@@ -63,6 +66,35 @@ public final class LibraryActivity extends Activity {
     protected void onResume() {
         super.onResume();
         renderContent();
+        showPendingCoverNotice();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_PLACE_COVER) pendingCoverResult = resultCode;
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) showPendingCoverNotice();
+    }
+
+    private void showPendingCoverNotice() {
+        if (pendingCoverResult == RESULT_CANCELED || !hasWindowFocus()) return;
+        View content = findViewById(android.R.id.content);
+        if (content == null || !content.isAttachedToWindow()
+                || content.getWindowVisibility() != View.VISIBLE || content.getWidth() == 0) {
+            return;
+        }
+        int resultCode = pendingCoverResult;
+        pendingCoverResult = RESULT_CANCELED;
+        if (resultCode == RESULT_OK) {
+            AppNotice.show(this, "Place photo saved", Toast.LENGTH_SHORT);
+        } else if (resultCode == RESULT_FIRST_USER) {
+            AppNotice.show(this, "Camera permission denied. No cover photo was saved.", Toast.LENGTH_LONG);
+        }
     }
 
     private void buildUi() {
@@ -357,8 +389,6 @@ public final class LibraryActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        int p = UiKit.dp(this, 18);
-        body.setPadding(p, p, p, p);
 
         body.addView(UiKit.eyebrow(this, loc.kind.label));
         body.addView(UiKit.body(this, "Path: " + snap.locationPath(loc.id)), UiKit.matchWrap(4, this));
@@ -381,11 +411,7 @@ public final class LibraryActivity extends Activity {
         }
 
         // Set as active place
-        Button activeBtn = UiKit.secondaryButton(this, "Set as confirmed active place");
-        activeBtn.setOnClickListener(v -> {
-            AssistantPrefs.setActivePlaceId(this, loc.id, System.currentTimeMillis());
-            Toast.makeText(this, "Active place set to " + loc.name, Toast.LENGTH_SHORT).show();
-        });
+        Button activeBtn = UiKit.secondaryButton(this, "Use this place");
         body.addView(activeBtn, UiKit.matchWrap(12, this));
 
         // Take cover photo via native Camera2 AssistantActivity
@@ -408,17 +434,23 @@ public final class LibraryActivity extends Activity {
         body.addView(deleteBtn, UiKit.matchWrap(12, this));
 
         scroll.addView(body);
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        Dialog dialog = new AppDialog.Builder(this)
                 .setTitle(loc.name)
                 .setView(scroll)
                 .setNegativeButton("Close", null)
                 .create();
 
+        activeBtn.setOnClickListener(v -> {
+            AssistantPrefs.setActivePlaceId(this, loc.id, System.currentTimeMillis());
+            dialog.dismiss();
+            AppNotice.show(this, "Active place set to " + loc.name, Toast.LENGTH_SHORT);
+        });
+
         coverBtn.setOnClickListener(v -> {
             dialog.dismiss();
             Intent intent = new Intent(this, AssistantActivity.class);
             intent.putExtra(AssistantPrefs.EXTRA_COVER_LOCATION_ID, loc.id);
-            startActivity(intent);
+            startActivityForResult(intent, REQUEST_PLACE_COVER);
         });
 
         if (removeCoverBtn != null) {
@@ -462,8 +494,6 @@ public final class LibraryActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        int p = UiKit.dp(this, 18);
-        body.setPadding(p, p, p, p);
 
         if (!obj.aliases.isEmpty()) {
             body.addView(UiKit.muted(this, "Aliases: " + String.join(", ", obj.aliases)));
@@ -503,7 +533,7 @@ public final class LibraryActivity extends Activity {
 
         body.addView(UiKit.eyebrow(this, "Placement history (" + history.size() + ")"), UiKit.matchWrap(16, this));
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        Dialog dialog = new AppDialog.Builder(this)
                 .setTitle(obj.name)
                 .setView(scroll)
                 .setNegativeButton("Close", null)
@@ -556,40 +586,37 @@ public final class LibraryActivity extends Activity {
 
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        int p = UiKit.dp(this, 18);
-        wrap.setPadding(p, p, p, p);
 
-        EditText nameInput = UiKit.input(this, "Place name (e.g., Study Table)");
+        EditText nameInput = UiKit.input(this, "Place name");
+        nameInput.setSingleLine(true);
         wrap.addView(nameInput);
 
         wrap.addView(UiKit.muted(this, "Parent place (optional)"), UiKit.matchWrap(10, this));
-        Spinner parentSpinner = new Spinner(this);
         List<String> parentLabels = new ArrayList<>();
-        parentLabels.add("Top-level place (no parent)");
+        parentLabels.add("No parent");
         for (MemoryModels.LocationNode node : nodes) parentLabels.add(node.path);
-        parentSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, parentLabels));
-        wrap.addView(parentSpinner, UiKit.matchWrap(4, this));
+        DropdownField parentField = new DropdownField("Parent place", parentLabels.toArray(new String[0]), 0);
+        wrap.addView(parentField.button, UiKit.matchWrap(4, this));
 
-        wrap.addView(UiKit.muted(this, "Kind"), UiKit.matchWrap(10, this));
-        Spinner kindSpinner = new Spinner(this);
+        wrap.addView(UiKit.muted(this, "Place type"), UiKit.matchWrap(10, this));
         MemoryModels.LocationKind[] kinds = MemoryModels.LocationKind.values();
         String[] kindLabels = new String[kinds.length];
         for (int i = 0; i < kinds.length; i++) kindLabels[i] = kinds[i].label;
-        kindSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, kindLabels));
-        wrap.addView(kindSpinner, UiKit.matchWrap(4, this));
+        DropdownField kindField = new DropdownField("Place type", kindLabels, 0);
+        wrap.addView(kindField.button, UiKit.matchWrap(4, this));
 
-        new AlertDialog.Builder(this)
+        new AppDialog.Builder(this)
                 .setTitle("Teach a place")
                 .setView(wrap)
                 .setPositiveButton("Save place", (d, w) -> {
                     try {
-                        int parentIdx = parentSpinner.getSelectedItemPosition();
+                        int parentIdx = parentField.selectedIndex;
                         String parentId = parentIdx == 0 ? null : nodes.get(parentIdx - 1).location.id;
-                        MemoryModels.LocationKind kind = kinds[kindSpinner.getSelectedItemPosition()];
+                        MemoryModels.LocationKind kind = kinds[kindField.selectedIndex];
                         repository.createLocation(nameInput.getText().toString(), kind, parentId, null);
                         renderContent();
                     } catch (Exception err) {
-                        Toast.makeText(this, err.getMessage(), Toast.LENGTH_LONG).show();
+                        AppNotice.show(this, err.getMessage(), Toast.LENGTH_LONG);
                     }
                 })
                 .setNegativeButton("Cancel", null)
@@ -600,22 +627,20 @@ public final class LibraryActivity extends Activity {
         MemoryModels.MemorySnapshot snap = repository.loadSnapshot();
         List<MemoryModels.LocationNode> nodes = snap.flattenLocations();
         if (nodes.isEmpty()) {
-            Toast.makeText(this, "Teach at least one place first.", Toast.LENGTH_SHORT).show();
+            AppNotice.show(this, "Teach at least one place first.", Toast.LENGTH_SHORT);
             showCreatePlaceDialog();
             return;
         }
 
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        int p = UiKit.dp(this, 18);
-        wrap.setPadding(p, p, p, p);
 
-        EditText objInput = UiKit.input(this, "Object name (e.g., Keys)");
+        EditText objInput = UiKit.input(this, "Item name");
+        objInput.setSingleLine(true);
         if (existingObj != null) objInput.setText(existingObj.name);
         wrap.addView(objInput);
 
         wrap.addView(UiKit.muted(this, "Confirmed place"), UiKit.matchWrap(10, this));
-        Spinner locSpinner = new Spinner(this);
         List<String> locLabels = new ArrayList<>();
         int selectedIdx = 0;
         for (int i = 0; i < nodes.size(); i++) {
@@ -624,22 +649,22 @@ public final class LibraryActivity extends Activity {
                 selectedIdx = i;
             }
         }
-        locSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, locLabels));
-        locSpinner.setSelection(selectedIdx);
-        wrap.addView(locSpinner, UiKit.matchWrap(4, this));
+        DropdownField locationField = new DropdownField("Confirmed place", locLabels.toArray(new String[0]), selectedIdx);
+        wrap.addView(locationField.button, UiKit.matchWrap(4, this));
 
-        EditText noteInput = UiKit.input(this, "Optional note (e.g., behind notebook)");
+        EditText noteInput = UiKit.input(this, "Optional note");
+        noteInput.setSingleLine(true);
         wrap.addView(noteInput, UiKit.matchWrap(10, this));
 
         EditText aliasInput = UiKit.input(this, "Optional aliases (comma-separated)");
         wrap.addView(aliasInput, UiKit.matchWrap(10, this));
 
-        new AlertDialog.Builder(this)
+        new AppDialog.Builder(this)
                 .setTitle("Remember placement")
                 .setView(wrap)
                 .setPositiveButton("Confirm & Save", (d, w) -> {
                     try {
-                        String locId = nodes.get(locSpinner.getSelectedItemPosition()).location.id;
+                        String locId = nodes.get(locationField.selectedIndex).location.id;
                         List<String> aliases = aliasInput.getText().toString().trim().isEmpty()
                                 ? null
                                 : Arrays.asList(aliasInput.getText().toString().split(","));
@@ -653,15 +678,45 @@ public final class LibraryActivity extends Activity {
                                 null);
                         renderContent();
                     } catch (Exception err) {
-                        Toast.makeText(this, err.getMessage(), Toast.LENGTH_LONG).show();
+                        AppNotice.show(this, err.getMessage(), Toast.LENGTH_LONG);
                     }
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
+    private final class DropdownField {
+        final Button button;
+        private final String label;
+        private final String[] choices;
+        int selectedIndex;
+
+        DropdownField(String label, String[] choices, int initialIndex) {
+            this.label = label;
+            this.choices = choices;
+            button = UiKit.secondaryButton(LibraryActivity.this, choices[initialIndex]);
+            button.setBackground(UiKit.rounded(UiKit.CARD_SUNKEN, UiKit.BORDER, 12, LibraryActivity.this));
+            button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            button.setSingleLine(true);
+            button.setEllipsize(TextUtils.TruncateAt.END);
+            Drawable chevron = SessionIcons.glyph(LibraryActivity.this, "chevron");
+            int iconSize = UiKit.dp(LibraryActivity.this, 18);
+            chevron.setBounds(0, 0, iconSize, iconSize);
+            button.setCompoundDrawablesRelative(null, null, chevron, null);
+            button.setCompoundDrawablePadding(UiKit.dp(LibraryActivity.this, 8));
+            select(initialIndex);
+            button.setOnClickListener(v -> PlaceMenu.show(button, choices, selectedIndex, false, this::select));
+        }
+
+        private void select(int index) {
+            selectedIndex = index;
+            button.setText(choices[index]);
+            button.setContentDescription(label + ", " + choices[index]);
+        }
+    }
+
     private void confirmAction(String title, String message, Runnable onConfirmed) {
-        new AlertDialog.Builder(this)
+        new AppDialog.Builder(this)
                 .setTitle(title)
                 .setMessage(message)
                 .setPositiveButton("Delete", (d, w) -> onConfirmed.run())

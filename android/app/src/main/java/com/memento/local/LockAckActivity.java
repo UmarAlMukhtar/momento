@@ -103,24 +103,14 @@ public final class LockAckActivity extends Activity {
         bodyParams.topMargin = dp(12);
         root.addView(body, bodyParams);
 
-        Button unlockBtn = new Button(this);
-        unlockBtn.setText("Unlock to continue");
-        unlockBtn.setAllCaps(false);
-        unlockBtn.setTextColor(Color.rgb(23, 19, 16));
-        unlockBtn.setBackgroundColor(Color.rgb(212, 116, 67));
-        unlockBtn.setMinHeight(dp(48));
+        Button unlockBtn = UiKit.primaryButton(this, "Unlock to continue");
         unlockBtn.setOnClickListener(v -> requestSystemUnlock());
         LinearLayout.LayoutParams unlockParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         unlockParams.topMargin = dp(28);
         root.addView(unlockBtn, unlockParams);
 
-        Button cancelBtn = new Button(this);
-        cancelBtn.setText("Cancel");
-        cancelBtn.setAllCaps(false);
-        cancelBtn.setTextColor(Color.rgb(245, 240, 234));
-        cancelBtn.setBackgroundColor(Color.rgb(46, 39, 34));
-        cancelBtn.setMinHeight(dp(48));
+        Button cancelBtn = UiKit.secondaryButton(this, "Cancel");
         cancelBtn.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

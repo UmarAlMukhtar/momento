@@ -75,24 +75,14 @@ public final class MementoVoiceInteractionSession extends VoiceInteractionSessio
         bodyParams.topMargin = dp(ctx, 8);
         card.addView(body, bodyParams);
 
-        Button unlockBtn = new Button(ctx);
-        unlockBtn.setText("Unlock to continue");
-        unlockBtn.setAllCaps(false);
-        unlockBtn.setTextColor(Color.rgb(23, 19, 16));
-        unlockBtn.setBackgroundColor(Color.rgb(212, 116, 67));
-        unlockBtn.setMinHeight(dp(ctx, 48));
+        Button unlockBtn = UiKit.primaryButton(ctx, "Unlock to continue");
         unlockBtn.setOnClickListener(v -> openLockAck());
         LinearLayout.LayoutParams unlockParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         unlockParams.topMargin = dp(ctx, 20);
         card.addView(unlockBtn, unlockParams);
 
-        Button dismissBtn = new Button(ctx);
-        dismissBtn.setText("Cancel");
-        dismissBtn.setAllCaps(false);
-        dismissBtn.setTextColor(Color.rgb(245, 240, 234));
-        dismissBtn.setBackgroundColor(Color.rgb(46, 39, 34));
-        dismissBtn.setMinHeight(dp(ctx, 48));
+        Button dismissBtn = UiKit.secondaryButton(ctx, "Cancel");
         dismissBtn.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams dismissParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
