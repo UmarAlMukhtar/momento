@@ -1,7 +1,9 @@
 package com.memento.local;
 
+import android.os.Build;
 import android.os.Bundle;
 import android.service.voice.VoiceInteractionService;
+import android.service.voice.VoiceInteractionSession;
 
 import java.lang.ref.WeakReference;
 
@@ -17,6 +19,8 @@ public final class MementoVoiceInteractionService extends VoiceInteractionServic
     private static volatile WeakReference<MementoVoiceInteractionService> activeInstance =
             new WeakReference<>(null);
     private static volatile boolean ready;
+    private static volatile int pendingWakeShowSessionId = -1;
+    private static volatile long pendingWakeShowElapsedMs = -1L;
 
     @Override
     public void onReady() {
@@ -30,8 +34,45 @@ public final class MementoVoiceInteractionService extends VoiceInteractionServic
     public void onShutdown() {
         ready = false;
         activeInstance = new WeakReference<>(null);
+        clearPendingWakeShow();
         MainActivity.notifyAssistantStatusChanged();
         super.onShutdown();
+    }
+
+    @Override
+    public void onPrepareToShowSession(Bundle args, int flags) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            clearPendingWakeShow();
+            return;
+        }
+        if (args != null && "wake_service".equals(args.getString(AssistantPrefs.EXTRA_SOURCE))) {
+            int showSessionId = args.getInt(VoiceInteractionSession.KEY_SHOW_SESSION_ID, -1);
+            long wakeElapsedMs = args.getLong(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, -1L);
+            if (showSessionId >= 0 && wakeElapsedMs >= 0L) {
+                pendingWakeShowSessionId = showSessionId;
+                pendingWakeShowElapsedMs = wakeElapsedMs;
+                return;
+            }
+        }
+        clearPendingWakeShow();
+    }
+
+    @Override
+    public void onShowSessionFailed(Bundle args) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return;
+        int failedSessionId = args == null
+                ? -1
+                : args.getInt(VoiceInteractionSession.KEY_SHOW_SESSION_ID, -1);
+        if (failedSessionId < 0 || failedSessionId != pendingWakeShowSessionId) return;
+
+        long wakeElapsedMs = pendingWakeShowElapsedMs;
+        clearPendingWakeShow();
+        MementoWakeService.onVoiceInteractionSessionShowFailed(wakeElapsedMs);
+    }
+
+    private static void clearPendingWakeShow() {
+        pendingWakeShowSessionId = -1;
+        pendingWakeShowElapsedMs = -1L;
     }
 
     public static boolean isServiceReady() {

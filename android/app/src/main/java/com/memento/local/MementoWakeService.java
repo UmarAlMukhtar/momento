@@ -90,7 +90,9 @@ public final class MementoWakeService extends Service {
     private static volatile boolean foregroundPaused;
     private static volatile boolean ttsPaused;
     private static volatile boolean handoffNotificationPending;
+    private static volatile MementoWakeService activeInstance;
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile boolean workerStopRequested;
     private volatile String wakeName = WakeMatcher.DEFAULT_WAKE_NAME;
     private Thread workerThread;
@@ -98,6 +100,10 @@ public final class MementoWakeService extends Service {
     private Model voskModel;
     private boolean holdsModelLease;
     private BroadcastReceiver screenReceiver;
+    private long pendingWakeSessionElapsedMs = -1L;
+    private Intent pendingWakeSessionFallbackIntent;
+    private String pendingWakeSessionFallbackTitle;
+    private String pendingWakeSessionFallbackBody;
 
     public static String getCurrentState() {
         return currentState;
@@ -109,6 +115,35 @@ public final class MementoWakeService extends Service {
 
     public static boolean isServiceRunning() {
         return serviceRunning;
+    }
+
+    static void onVoiceInteractionSessionShowFailed(long wakeElapsedMs) {
+        MementoWakeService service = activeInstance;
+        if (service == null) return;
+        service.mainHandler.post(() -> service.handleVoiceInteractionSessionShowFailed(wakeElapsedMs));
+    }
+
+    private void handleVoiceInteractionSessionShowFailed(long wakeElapsedMs) {
+        if (!serviceRunning || wakeElapsedMs < 0L || wakeElapsedMs != pendingWakeSessionElapsedMs
+                || pendingWakeSessionFallbackIntent == null) return;
+
+        Intent target = new Intent(pendingWakeSessionFallbackIntent);
+        String title = pendingWakeSessionFallbackTitle;
+        String body = pendingWakeSessionFallbackBody;
+        clearPendingWakeSessionHandoff();
+        if (postHandoffNotification(title, body, target)) {
+            publishState("restricted", "Tap the notification to open Memento.");
+        } else {
+            // Leave the service responsive if notifications were revoked.
+            resumeAfterAbandonedWake(this);
+        }
+    }
+
+    private void clearPendingWakeSessionHandoff() {
+        pendingWakeSessionElapsedMs = -1L;
+        pendingWakeSessionFallbackIntent = null;
+        pendingWakeSessionFallbackTitle = null;
+        pendingWakeSessionFallbackBody = null;
     }
 
     static void resumeAfterAbandonedWake(Context context) {
@@ -162,6 +197,7 @@ public final class MementoWakeService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        activeInstance = this;
         wakeName = AssistantPrefs.getWakeName(this);
         ensureChannels();
         registerScreenReceiver();
@@ -175,6 +211,7 @@ public final class MementoWakeService extends Service {
         wakeName = AssistantPrefs.getWakeName(this);
 
         if (ACTION_STOP.equals(action)) {
+            clearPendingWakeSessionHandoff();
             cancelHandoffNotification();
             AssistantPrefs.setPersistentWakeOptedIn(this, false);
             stopListeningWorker();
@@ -198,6 +235,7 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_USER_PAUSE.equals(action)) {
+            clearPendingWakeSessionHandoff();
             cancelHandoffNotification();
             userPaused = true;
             stopListeningWorker();
@@ -217,6 +255,7 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_PAUSE_FOR_FOREGROUND.equals(action)) {
+            clearPendingWakeSessionHandoff();
             cancelHandoffNotification();
             foregroundPaused = true;
             if (serviceRunning) {
@@ -237,6 +276,7 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_RESUME_AFTER_FOREGROUND.equals(action)) {
+            clearPendingWakeSessionHandoff();
             cancelHandoffNotification();
             foregroundPaused = false;
             if (serviceRunning && !isAnyPauseActive() && !OfflineTtsManager.isTtsEchoSuppressed()) {
@@ -679,17 +719,29 @@ public final class MementoWakeService extends Service {
             sessionArgs.putString(AssistantPrefs.EXTRA_UTTERANCE, handoffUtterance.trim());
         }
         if (!locked && MainActivity.tryOpenForegroundWake(sessionArgs)) return;
-        if (MementoVoiceInteractionService.requestShowSession(sessionArgs, 0)) return;
 
-        // A foreground service can be denied a background activity start without an
-        // exception. An explicit notification tap gives a consistent fallback.
+        // Keep a privacy-safe notification target while Android asynchronously
+        // prepares the selected Assistant's VoiceInteractionSession.
         Intent launch = new Intent(this, locked ? LockAckActivity.class : AssistantActivity.class);
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        sessionArgs.remove(AssistantPrefs.EXTRA_UTTERANCE);
-        launch.putExtras(sessionArgs);
+        Bundle fallbackArgs = new Bundle(sessionArgs);
+        fallbackArgs.remove(AssistantPrefs.EXTRA_UTTERANCE);
+        launch.putExtras(fallbackArgs);
+        String title = detectedWakeName + " heard you";
+        String body = locked ? "Tap to unlock and open Memento." : "Tap to open Memento.";
+
+        pendingWakeSessionElapsedMs = wakeDetectedElapsedMs;
+        pendingWakeSessionFallbackIntent = launch;
+        pendingWakeSessionFallbackTitle = title;
+        pendingWakeSessionFallbackBody = body;
+        if (MementoVoiceInteractionService.requestShowSession(sessionArgs, 0)) return;
+
+        clearPendingWakeSessionHandoff();
+        // A foreground service can be denied a background activity start without an
+        // exception. An explicit notification tap gives a consistent fallback.
         boolean posted = postHandoffNotification(
-                detectedWakeName + " heard you",
-                locked ? "Tap to unlock and open Memento." : "Tap to open Memento.",
+                title,
+                body,
                 launch);
         if (posted) {
             publishState("restricted", "Tap the notification to open Memento.");
@@ -885,6 +937,7 @@ public final class MementoWakeService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        clearPendingWakeSessionHandoff();
         stopListeningWorker();
         releaseSharedWakeModel();
         serviceRunning = false;
@@ -899,6 +952,8 @@ public final class MementoWakeService extends Service {
 
     @Override
     public void onDestroy() {
+        clearPendingWakeSessionHandoff();
+        if (activeInstance == this) activeInstance = null;
         cancelHandoffNotification();
         stopListeningWorker();
         if (screenReceiver != null) {
