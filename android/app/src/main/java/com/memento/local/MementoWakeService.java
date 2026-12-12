@@ -21,6 +21,7 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
@@ -30,14 +31,15 @@ import org.vosk.Model;
 import org.vosk.Recognizer;
 
 import java.util.Arrays;
+import java.util.function.Consumer;
 
 /**
  * Opt-in persistent custom-name wake listener implemented strictly as an
  * ordinary Android microphone foreground service (foregroundServiceType="microphone").
  *
- * Dual-decoder offline wake architecture (RAM-only, zero disk retention):
- * - Stage 1 (Wake spotter): Constrained Vosk grammar recognizer built strictly from
- *   ["<name>", "hey <name>", "[unk]"] with word timestamps enabled (setWords(true)).
+ * Offline wake architecture (RAM-only, zero disk retention):
+ * - Stage 1 (Wake spotter): Constrained Vosk recognizer for the wake phrases, [unk],
+ *   and known sound-alike phrases for Nova, with word timestamps enabled.
  *   Never uses fuzzy generic "no" / "no met" / "no but", and rejects leading "[unk]"
  *   (mid-sentence mentions or incidental negative audio).
  * - Bounded RAM utterance buffer (RamUtteranceBuffer): Keeps an 800 ms rolling
@@ -48,18 +50,18 @@ import java.util.Arrays;
  *   so single expressions such as "Nova, where did I leave my keys?" preserve the
  *   trailing command cleanly even when unconstrained small-en-us would mishear
  *   the opening wake name.
- * - Echo & mic arbitration: Pauses AudioRecord AND discards frames during foreground
- *   mic sessions or OfflineTtsManager playback + settle window.
- *
- * Status honesty: Constrained Vosk wake detection remains unproven until real audio
- * and on-device detector testing with "Nova", renamed wake names, and incidental
- * negative audio.
+ * - Early viewfinder: Independently verified "Hey Nova" can start the camera while
+ *   this worker finishes capturing the command. It releases AudioRecord before the
+ *   viewfinder starts a new voice turn.
+ * - Echo & mic arbitration: Pauses wake audio during other foreground microphone
+ *   sessions or OfflineTtsManager playback and its settle window.
  */
 public final class MementoWakeService extends Service {
     public static final String ACTION_START = "com.memento.local.wake.START";
     public static final String ACTION_USER_PAUSE = "com.memento.local.wake.USER_PAUSE";
     public static final String ACTION_USER_RESUME = "com.memento.local.wake.USER_RESUME";
     public static final String ACTION_STOP = "com.memento.local.wake.STOP";
+    static final String EXTRA_EARLY_WAKE = "com.memento.local.wake.EXTRA_EARLY_WAKE";
     public static final String ACTION_PAUSE_FOR_FOREGROUND = "com.memento.local.wake.PAUSE_FG";
     private static final String ACTION_RESUME_PENDING_HANDOFF = "com.memento.local.wake.RESUME_PENDING_HANDOFF";
     public static final String ACTION_RESUME_AFTER_FOREGROUND = "com.memento.local.wake.RESUME_FG";
@@ -73,12 +75,17 @@ public final class MementoWakeService extends Service {
     private static final int HANDOFF_NOTIFICATION_ID = 4302;
 
     private static final int SAMPLE_RATE = 16_000;
-    private static final int FRAME_SAMPLES = 3_200; // 200 ms in RAM
-    private static final int PRE_ROLL_FRAMES = 4; // 800 ms rolling RAM pre-roll
-    private static final int MAX_SPEECH_FRAMES = 35; // 7 s active capture limit
+    private static final int FRAME_MS = 50;
+    private static final int FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS / 1000;
+    private static final int MIN_RECORD_BUFFER_BYTES = SAMPLE_RATE * 2 * 800 / 1000;
+    private static final int PRE_ROLL_FRAMES = 800 / FRAME_MS;
+    private static final int MAX_SPEECH_FRAMES = 7000 / FRAME_MS;
     private static final int MAX_UTTERANCE_SAMPLES = SAMPLE_RATE * 8; // 8 s hard RAM cap (256 KiB)
     private static final int MIN_TRAILING_COMMAND_SAMPLES = SAMPLE_RATE / 4; // 250 ms
-    private static final int TRAILING_SILENCE_FRAMES = 5; // 1.0 s silence ends utterance
+    private static final int TRAILING_SILENCE_FRAMES = 1000 / FRAME_MS;
+    private static final int EARLY_WAKE_QUIET_FRAMES = 100 / FRAME_MS;
+    private static final int EARLY_WAKE_MAX_PREFIX_SAMPLES = SAMPLE_RATE * 4;
+    private static final long EARLY_WAKE_EXPIRY_MS = 10_000L;
     private static final double VAD_RMS_THRESHOLD = 320.0;
     private static final String WAKE_MODEL_HOLDER = "wake_service";
     private static final String TIMING_TAG = "MementoTiming";
@@ -93,10 +100,12 @@ public final class MementoWakeService extends Service {
     private static volatile MementoWakeService activeInstance;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final WakeHandoff earlyWakeHandoff = new WakeHandoff(mainHandler::post);
+    private final Object recordLock = new Object();
     private volatile boolean workerStopRequested;
     private volatile String wakeName = WakeMatcher.DEFAULT_WAKE_NAME;
-    private Thread workerThread;
-    private AudioRecord activeAudioRecord;
+    private volatile Thread workerThread;
+    private volatile AudioRecord activeAudioRecord;
     private Model voskModel;
     private boolean holdsModelLease;
     private BroadcastReceiver screenReceiver;
@@ -104,6 +113,21 @@ public final class MementoWakeService extends Service {
     private Intent pendingWakeSessionFallbackIntent;
     private String pendingWakeSessionFallbackTitle;
     private String pendingWakeSessionFallbackBody;
+    // Main thread owns launch/claim state; the audio worker only reads cancelled.
+    private EarlyWake activeEarlyWake;
+    private long lastEarlyWakeToken;
+
+    private static final class EarlyWake {
+        final long lastVoicedAtMs;
+        volatile boolean cancelled;
+        long token;
+        boolean launched;
+        boolean claimed;
+
+        EarlyWake(long lastVoicedAtMs) {
+            this.lastVoicedAtMs = lastVoicedAtMs;
+        }
+    }
 
     public static String getCurrentState() {
         return currentState;
@@ -115,6 +139,55 @@ public final class MementoWakeService extends Service {
 
     public static boolean isServiceRunning() {
         return serviceRunning;
+    }
+
+    static boolean claimEarlyWake(long elapsedMs, Consumer<String> callback) {
+        MementoWakeService service = activeInstance;
+        if (service == null || !service.earlyWakeHandoff.claim(elapsedMs, utterance -> {
+            if (service.activeEarlyWake != null && service.activeEarlyWake.token == elapsedMs) {
+                service.activeEarlyWake = null;
+            }
+            callback.accept(utterance);
+        })) return false;
+        if (service.activeEarlyWake != null && service.activeEarlyWake.token == elapsedMs) {
+            service.activeEarlyWake.claimed = true;
+        }
+        if (service.pendingWakeSessionElapsedMs == elapsedMs) service.clearPendingWakeSessionHandoff();
+        return true;
+    }
+
+    static void cancelEarlyWake(long elapsedMs) {
+        MementoWakeService service = activeInstance;
+        if (service != null) service.cancelEarlyWakeInternal(elapsedMs);
+    }
+
+    private void cancelEarlyWakeInternal(long elapsedMs) {
+        EarlyWake early = activeEarlyWake;
+        if (early == null || early.token != elapsedMs) return;
+        activeEarlyWake = null;
+        early.cancelled = true;
+        earlyWakeHandoff.cancel(elapsedMs);
+        AudioRecord record = activeAudioRecord;
+        if (record != null) {
+            try {
+                record.stop();
+            } catch (RuntimeException alreadyStopped) {
+                // The worker may have released the microphone just before cancellation.
+            }
+        }
+    }
+
+    private void clearEarlyWake() {
+        if (activeEarlyWake != null) cancelEarlyWakeInternal(activeEarlyWake.token);
+        earlyWakeHandoff.clear();
+    }
+
+    private boolean cancelUnclaimedEarlyWakeAndResume(EarlyWake early) {
+        if (early == null || early.claimed || activeEarlyWake != early) return false;
+        cancelEarlyWakeInternal(early.token);
+        if (pendingWakeSessionElapsedMs == early.token) clearPendingWakeSessionHandoff();
+        resumeAfterAbandonedWake(this);
+        return true;
     }
 
     static void onVoiceInteractionSessionShowFailed(long wakeElapsedMs) {
@@ -130,6 +203,7 @@ public final class MementoWakeService extends Service {
         Intent target = new Intent(pendingWakeSessionFallbackIntent);
         String title = pendingWakeSessionFallbackTitle;
         String body = pendingWakeSessionFallbackBody;
+        cancelEarlyWakeInternal(wakeElapsedMs);
         clearPendingWakeSessionHandoff();
         if (postHandoffNotification(title, body, target)) {
             publishState("restricted", "Tap the notification to open Memento.");
@@ -211,6 +285,7 @@ public final class MementoWakeService extends Service {
         wakeName = AssistantPrefs.getWakeName(this);
 
         if (ACTION_STOP.equals(action)) {
+            clearEarlyWake();
             clearPendingWakeSessionHandoff();
             cancelHandoffNotification();
             AssistantPrefs.setPersistentWakeOptedIn(this, false);
@@ -227,14 +302,17 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_UPDATE_WAKE_NAME.equals(action)) {
+            boolean rearming = cancelUnclaimedEarlyWakeAndResume(activeEarlyWake);
+            clearEarlyWake();
             if (serviceRunning) {
-                restartWorkerIfActive();
+                if (!rearming) restartWorkerIfActive();
                 updateForegroundNotification();
             }
             return START_NOT_STICKY;
         }
 
         if (ACTION_USER_PAUSE.equals(action)) {
+            clearEarlyWake();
             clearPendingWakeSessionHandoff();
             cancelHandoffNotification();
             userPaused = true;
@@ -255,6 +333,7 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_PAUSE_FOR_FOREGROUND.equals(action)) {
+            clearEarlyWake();
             clearPendingWakeSessionHandoff();
             cancelHandoffNotification();
             foregroundPaused = true;
@@ -276,6 +355,7 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_RESUME_AFTER_FOREGROUND.equals(action)) {
+            clearEarlyWake();
             clearPendingWakeSessionHandoff();
             cancelHandoffNotification();
             foregroundPaused = false;
@@ -289,6 +369,7 @@ public final class MementoWakeService extends Service {
         }
 
         if (ACTION_PAUSE_FOR_TTS.equals(action)) {
+            clearEarlyWake();
             ttsPaused = true;
             if (serviceRunning) {
                 stopListeningWorker();
@@ -310,6 +391,7 @@ public final class MementoWakeService extends Service {
         }
 
         // ACTION_START
+        clearEarlyWake();
         if (!ensureMicPermissionOrStop()) {
             return START_NOT_STICKY;
         }
@@ -392,10 +474,10 @@ public final class MementoWakeService extends Service {
 
     private synchronized void stopListeningWorker() {
         workerStopRequested = true;
-        AudioRecord record = activeAudioRecord;
-        activeAudioRecord = null;
-        if (record != null) {
-            releaseRecordQuietly(record);
+        synchronized (recordLock) {
+            AudioRecord record = activeAudioRecord;
+            activeAudioRecord = null;
+            if (record != null) releaseRecordQuietly(record);
         }
         if (workerThread != null) {
             workerThread.interrupt();
@@ -414,10 +496,15 @@ public final class MementoWakeService extends Service {
         AudioRecord audioRecord = null;
         RamUtteranceBuffer ramBuffer = new RamUtteranceBuffer(PRE_ROLL_FRAMES, MAX_UTTERANCE_SAMPLES);
         short[] frame = new short[FRAME_SAMPLES];
+        EarlyWake early = null;
+        String handoff = null;
+        final String activeWakeName = wakeName;
+        final Thread captureThread = Thread.currentThread();
+        long lastVoicedAtMs = -1L;
 
         try {
-            final String activeWakeName = wakeName;
-            final String grammarJson = WakeMatcher.buildConstrainedVoskGrammarJson(activeWakeName);
+            final String grammarJson = FastWake.verificationGrammar(activeWakeName);
+            final String exactWake = FastWake.exactPhrase(activeWakeName);
             if (grammarJson.isEmpty()) {
                 publishState("unsupported", "Invalid wake name for constrained offline grammar.");
                 return;
@@ -427,7 +514,7 @@ public final class MementoWakeService extends Service {
                 publishState("listening", "Preparing bundled offline English model in memory…");
                 VoskModelCache.ModelLease lease = VoskModelCache.acquireSharedModel(this, WAKE_MODEL_HOLDER);
                 holdsModelLease = true;
-                if (workerStopRequested) return;
+                if (!ownsWakeCapture(captureThread)) return;
                 voskModel = lease.model;
                 Log.i(TIMING_TAG, "wake_model_ready warm=" + lease.warmReuse + " acquire_ms=" + lease.acquireMs);
             }
@@ -436,8 +523,9 @@ public final class MementoWakeService extends Service {
                     SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT);
-            int bufBytes = Math.max(minBuf * 2, FRAME_SAMPLES * 2 * 2);
+            int bufBytes = Math.max(minBuf * 2, MIN_RECORD_BUFFER_BYTES);
 
+            if (!ownsWakeCapture(captureThread)) return;
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 publishState("restricted", "Microphone permission is missing; persistent listening stopped.");
                 return;
@@ -456,17 +544,18 @@ public final class MementoWakeService extends Service {
                 return;
             }
 
-            activeAudioRecord = audioRecord;
-
-            // Stage 1: Constrained Vosk grammar recognizer strictly limited to
-            // ["<name>", "hey <name>", "[unk]"] with word timestamps enabled.
+            // Stage 1: Strict wake phrases, [unk], and known alternatives for Nova.
             wakeRecognizer = new Recognizer(voskModel, (float) SAMPLE_RATE, grammarJson);
             wakeRecognizer.setWords(true);
 
             // Stage 2: Separate unconstrained command decoder for trailing command PCM.
             commandRecognizer = new Recognizer(voskModel, (float) SAMPLE_RATE);
 
-            audioRecord.startRecording();
+            synchronized (recordLock) {
+                if (!ownsWakeCapture(captureThread)) return;
+                activeAudioRecord = audioRecord;
+                audioRecord.startRecording();
+            }
             if (audioRecord.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                 publishState(
                         "restricted",
@@ -486,9 +575,12 @@ public final class MementoWakeService extends Service {
             int speechFrames = 0;
             int silentFrames = 0;
             int consecutiveErrorReads = 0;
+            boolean earlyProbeTried = false;
 
-            while (!workerStopRequested && !Thread.currentThread().isInterrupted()) {
+            while (ownsWakeCapture(captureThread)
+                    && (early == null || !early.cancelled)) {
                 int read = audioRecord.read(frame, 0, frame.length);
+                if (!ownsWakeCapture(captureThread) || (early != null && early.cancelled)) break;
                 if (read < 0) {
                     consecutiveErrorReads++;
                     if (consecutiveErrorReads >= 3) {
@@ -506,6 +598,7 @@ public final class MementoWakeService extends Service {
 
                 // Defense-in-depth TTS echo suppression at frame level.
                 if (OfflineTtsManager.isTtsEchoSuppressed()) {
+                    if (early != null) break;
                     if (speechActive) {
                         wakeRecognizer.reset();
                         speechActive = false;
@@ -521,6 +614,7 @@ public final class MementoWakeService extends Service {
 
                 double rms = computeRms(frame, read);
                 boolean voiced = rms >= VAD_RMS_THRESHOLD;
+                if (voiced) lastVoicedAtMs = SystemClock.elapsedRealtime();
 
                 if (!speechActive) {
                     ramBuffer.pushPreRoll(frame, read);
@@ -528,6 +622,7 @@ public final class MementoWakeService extends Service {
                         speechActive = true;
                         rejectedNonWake = false;
                         leadingWakeJson = null;
+                        earlyProbeTried = false;
                         speechFrames = 0;
                         silentFrames = 0;
                         wakeRecognizer.reset();
@@ -576,6 +671,21 @@ public final class MementoWakeService extends Service {
                         || speechFrames >= MAX_SPEECH_FRAMES
                         || (!rejectedNonWake && ramBuffer.isUtteranceFull());
 
+                if (!windowClosed && !earlyProbeTried && !rejectedNonWake && "hey nova".equals(exactWake)
+                        && ramBuffer.utteranceSampleCount() <= EARLY_WAKE_MAX_PREFIX_SAMPLES
+                        && (leadingWakeJson != null
+                            ? exactWake.equals(jsonField(leadingWakeJson, "text"))
+                            : silentFrames >= EARLY_WAKE_QUIET_FRAMES
+                                && exactWake.equals(jsonField(wakeRecognizer.getPartialResult(), "partial")))
+                        && canShowEarlyWake()) {
+                    earlyProbeTried = true;
+                    if (verifyEarlyWake(ramBuffer, grammarJson, exactWake)) {
+                        EarlyWake attempt = new EarlyWake(lastVoicedAtMs);
+                        early = attempt;
+                        mainHandler.post(() -> showEarlyWake(attempt, activeWakeName, captureThread));
+                    }
+                }
+
                 if (!windowClosed) {
                     continue;
                 }
@@ -591,21 +701,15 @@ public final class MementoWakeService extends Service {
                     if (wakeMatch.matched && !OfflineTtsManager.isTtsEchoSuppressed()) {
                         String trailingCommand = decodeTrailingCommand(
                                 commandRecognizer, ramBuffer, wakeMatch, activeWakeName);
-                        String handoffUtterance = WakeMatcher.formatWakeHandoffUtterance(
+                        handoff = WakeMatcher.formatWakeHandoffUtterance(
                                 activeWakeName, trailingCommand);
-
-                        // Zero all RAM audio and release mic BEFORE handing off to UI / LockAckActivity.
-                        ramBuffer.clearAllAndZero();
-                        wakeRecognizer.reset();
-                        commandRecognizer.reset();
-                        releaseRecordQuietly(audioRecord);
-                        activeAudioRecord = null;
-                        audioRecord = null;
-
-                        handleWakeDetected(activeWakeName, handoffUtterance);
                         return;
                     }
                 }
+
+                // An early viewfinder may appear even if the completed phrase is rejected.
+                // In that case it receives no command and does not start its mic automatically.
+                if (early != null) return;
 
                 // Non-wake utterance: zero RAM buffer and reset immediately.
                 ramBuffer.clearUtteranceAndZero();
@@ -627,14 +731,110 @@ public final class MementoWakeService extends Service {
         } finally {
             ramBuffer.clearAllAndZero();
             Arrays.fill(frame, (short) 0);
-            closeQuietly(wakeRecognizer);
-            closeQuietly(commandRecognizer);
             if (audioRecord != null) {
                 releaseRecordQuietly(audioRecord);
             }
             if (activeAudioRecord == audioRecord) {
                 activeAudioRecord = null;
             }
+            closeQuietly(wakeRecognizer);
+            closeQuietly(commandRecognizer);
+            if (early != null || handoff != null) {
+                EarlyWake attempt = early;
+                String validatedHandoff = handoff;
+                long voicedAt = lastVoicedAtMs;
+                mainHandler.post(() -> finishWakeCapture(
+                        attempt, activeWakeName, validatedHandoff, voicedAt, captureThread));
+            }
+        }
+    }
+
+    private boolean ownsWakeCapture(Thread captureThread) {
+        return workerThread == captureThread && !workerStopRequested && !captureThread.isInterrupted();
+    }
+
+    private boolean verifyEarlyWake(RamUtteranceBuffer buffer, String grammar, String exactWake) {
+        short[] snapshot = buffer.copySliceFromSeconds(0.0, SAMPLE_RATE);
+        Recognizer verifier = null;
+        try {
+            verifier = new Recognizer(voskModel, (float) SAMPLE_RATE, grammar);
+            verifier.setWords(true);
+            boolean ended = verifier.acceptWaveForm(snapshot, snapshot.length);
+            return FastWake.verifies(ended ? verifier.getResult() : verifier.getFinalResult(), exactWake);
+        } catch (Exception unavailable) {
+            // The primary recognizer remains usable when the optional verifier is unavailable.
+            return false;
+        } finally {
+            Arrays.fill(snapshot, (short) 0);
+            closeQuietly(verifier);
+        }
+    }
+
+    private boolean canShowEarlyWake() {
+        return serviceRunning && !workerStopRequested && !userPaused && !ttsPaused
+                && !OfflineTtsManager.isTtsEchoSuppressed()
+                && AssistantPrefs.isPersistentWakeOptedIn(this)
+                && AssistantPrefs.isOnboardingComplete(this)
+                && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                && isUnlockedAndInteractive();
+    }
+
+    private boolean isUnlockedAndInteractive() {
+        KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+        PowerManager power = getSystemService(PowerManager.class);
+        return power != null && power.isInteractive() && keyguard != null && !keyguard.isKeyguardLocked();
+    }
+
+    /** Opens the screen while the wake worker remains the sole reader of the command tail. */
+    private void showEarlyWake(EarlyWake early, String detectedName, Thread captureThread) {
+        if (workerThread != captureThread || !canShowEarlyWake() || foregroundPaused
+                || early.cancelled || !wakeName.equals(detectedName)) return;
+        long detectedAt = SystemClock.elapsedRealtime();
+        early.token = Math.max(detectedAt, lastEarlyWakeToken + 1L);
+        lastEarlyWakeToken = early.token;
+        earlyWakeHandoff.begin(early.token);
+        activeEarlyWake = early;
+        foregroundPaused = true;
+        try {
+            early.launched = openWakeSession(detectedName, "", early.token, true);
+        } catch (RuntimeException restricted) {
+            early.launched = false;
+        }
+        if (!early.launched) {
+            activeEarlyWake = null;
+            earlyWakeHandoff.cancel(early.token);
+            clearPendingWakeSessionHandoff();
+            foregroundPaused = false;
+            return;
+        }
+        Log.i(TIMING_TAG, "wake_detected early=true last_voiced_to_wake_ms="
+                + Math.max(0L, detectedAt - early.lastVoicedAtMs));
+        markWakeHandoff(detectedName);
+        mainHandler.postDelayed(() -> {
+            if (!earlyWakeHandoff.isPending(early.token)) return;
+            if (pendingWakeSessionElapsedMs == early.token) {
+                handleVoiceInteractionSessionShowFailed(early.token);
+            } else if (!cancelUnclaimedEarlyWakeAndResume(early)) {
+                cancelEarlyWakeInternal(early.token);
+            }
+        }, EARLY_WAKE_EXPIRY_MS);
+    }
+
+    private void finishWakeCapture(EarlyWake early, String detectedName, String handoff,
+            long voicedAt, Thread captureThread) {
+        if (workerThread != captureThread) return;
+        if (early != null && early.launched) {
+            if (!earlyWakeHandoff.isPending(early.token) || early.cancelled) return;
+            if (handoff == null || !canShowEarlyWake() || !wakeName.equals(detectedName)) {
+                if (!cancelUnclaimedEarlyWakeAndResume(early)) cancelEarlyWakeInternal(early.token);
+                return;
+            }
+            Log.i(TIMING_TAG, "wake_capture_released early=true");
+            earlyWakeHandoff.complete(early.token, handoff);
+        } else if (handoff != null && serviceRunning && !workerStopRequested && !isAnyPauseActive()
+                && !OfflineTtsManager.isTtsEchoSuppressed() && wakeName.equals(detectedName)) {
+            handleWakeDetected(detectedName, handoff, voicedAt);
         }
     }
 
@@ -695,33 +895,39 @@ public final class MementoWakeService extends Service {
         }
     }
 
-    private void handleWakeDetected(String detectedWakeName, String handoffUtterance) {
+    private void handleWakeDetected(String detectedWakeName, String handoffUtterance, long lastVoicedAtMs) {
         long wakeDetectedElapsedMs = SystemClock.elapsedRealtime();
-        Log.i(TIMING_TAG, "wake_detected has_trailing_command=" + (handoffUtterance != null && !handoffUtterance.isEmpty()));
+        Log.i(TIMING_TAG, "wake_detected early=false has_trailing_command=" + !handoffUtterance.isEmpty()
+                + " last_voiced_to_wake_ms=" + Math.max(0L, wakeDetectedElapsedMs - lastVoicedAtMs));
+        markWakeHandoff(detectedWakeName);
+        openWakeSession(detectedWakeName, handoffUtterance, wakeDetectedElapsedMs, false);
+    }
+
+    private void markWakeHandoff(String detectedWakeName) {
         foregroundPaused = true;
         publishState("paused", "\"" + detectedWakeName + "\" heard; handing off to Memento.");
         updateForegroundNotification();
-
-        new Handler(Looper.getMainLooper()).post(
-                () -> openWakeSession(detectedWakeName, handoffUtterance, wakeDetectedElapsedMs));
     }
 
-    private void openWakeSession(String detectedWakeName, String handoffUtterance, long wakeDetectedElapsedMs) {
-        if (!serviceRunning || userPaused || !foregroundPaused) return;
+    private boolean openWakeSession(String detectedWakeName, String handoffUtterance,
+            long wakeDetectedElapsedMs, boolean early) {
+        if (!serviceRunning || userPaused || !foregroundPaused) return false;
         if (!AssistantPrefs.isOnboardingComplete(this)) {
-            resumeAfterAbandonedWake(this);
-            return;
+            if (!early) resumeAfterAbandonedWake(this);
+            return false;
         }
 
         KeyguardManager km = getSystemService(KeyguardManager.class);
         boolean locked = km != null && km.isKeyguardLocked();
+        if (early && locked) return false;
         Bundle sessionArgs = new Bundle();
         sessionArgs.putString(AssistantPrefs.EXTRA_SOURCE, "wake_service");
         sessionArgs.putLong(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, wakeDetectedElapsedMs);
+        if (early) sessionArgs.putBoolean(EXTRA_EARLY_WAKE, true);
         if (!locked && handoffUtterance != null && !handoffUtterance.trim().isEmpty()) {
             sessionArgs.putString(AssistantPrefs.EXTRA_UTTERANCE, handoffUtterance.trim());
         }
-        if (!locked && MainActivity.tryOpenForegroundWake(sessionArgs)) return;
+        if (!locked && MainActivity.tryOpenForegroundWake(sessionArgs)) return true;
 
         // Keep a privacy-safe notification target while Android asynchronously
         // prepares the selected Assistant's VoiceInteractionSession.
@@ -729,6 +935,7 @@ public final class MementoWakeService extends Service {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Bundle fallbackArgs = new Bundle(sessionArgs);
         fallbackArgs.remove(AssistantPrefs.EXTRA_UTTERANCE);
+        fallbackArgs.remove(EXTRA_EARLY_WAKE);
         launch.putExtras(fallbackArgs);
         String title = detectedWakeName + " heard you";
         String body = locked ? "Tap to unlock and open Memento." : "Tap to open Memento.";
@@ -737,9 +944,10 @@ public final class MementoWakeService extends Service {
         pendingWakeSessionFallbackIntent = launch;
         pendingWakeSessionFallbackTitle = title;
         pendingWakeSessionFallbackBody = body;
-        if (MementoVoiceInteractionService.requestShowSession(sessionArgs, 0)) return;
+        if (MementoVoiceInteractionService.requestShowSession(sessionArgs, 0)) return true;
 
         clearPendingWakeSessionHandoff();
+        if (early) return false; // Give the original, completed wake its ordinary fallback.
         // A foreground service can be denied a background activity start without an
         // exception. An explicit notification tap gives a consistent fallback.
         boolean posted = postHandoffNotification(
@@ -752,6 +960,7 @@ public final class MementoWakeService extends Service {
             // Leave the service responsive if notifications were revoked.
             resumeAfterAbandonedWake(this);
         }
+        return false;
     }
 
     private boolean postHandoffNotification(String title, String body, Intent targetIntent) {
@@ -873,6 +1082,8 @@ public final class MementoWakeService extends Service {
             public void onReceive(Context context, Intent intent) {
                 if (intent == null || intent.getAction() == null) return;
                 if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                    cancelUnclaimedEarlyWakeAndResume(activeEarlyWake);
+                    clearEarlyWake();
                     if (serviceRunning && !isAnyPauseActive()) {
                         publishState(
                                 currentState,
@@ -940,6 +1151,7 @@ public final class MementoWakeService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        clearEarlyWake();
         clearPendingWakeSessionHandoff();
         stopListeningWorker();
         releaseSharedWakeModel();
@@ -955,6 +1167,7 @@ public final class MementoWakeService extends Service {
 
     @Override
     public void onDestroy() {
+        clearEarlyWake();
         clearPendingWakeSessionHandoff();
         if (activeInstance == this) activeInstance = null;
         cancelHandoffNotification();

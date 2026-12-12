@@ -79,14 +79,22 @@ public final class AssistantActivity extends Activity {
     private boolean typedOnlyMode;
     private boolean foreground;
     private boolean sessionInitialized;
-    private boolean handoffUtteranceHandled;
+    private boolean voiceSupportComplete;
+    private int voiceSupportWaitTurnId = -1;
+    private boolean voiceSupportWaitRequestsPermission;
+    private boolean initialCameraReady;
+    private boolean earlyWakeClaimed;
+    private boolean earlyWakePending;
+    private int earlyWakeTurnId;
+    private String earlyWakeName;
+    private boolean firstPreviewMeasured;
     private String speakingId;
     private String speakingReply;
     private long replyInterruptGeneration;
     private boolean resumed;
     private int resumeVoiceTurnId = -1;
     private boolean resumeVoiceRequestsPermission;
-    private boolean pendingInitialHandoff;
+    private String pendingInitialUtterance;
     private Runnable deferredReply;
     private Runnable playbackTimeout;
     private Runnable followUpTimer;
@@ -151,10 +159,15 @@ public final class AssistantActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        boolean requiresEarlyWake = getIntent().getBooleanExtra(MementoWakeService.EXTRA_EARLY_WAKE, false);
 
         // Enforce lock-screen boundary defensively before creating camera or reading DB.
         KeyguardManager km = getSystemService(KeyguardManager.class);
         if (km != null && km.isKeyguardLocked()) {
+            if (requiresEarlyWake) {
+                finish();
+                return;
+            }
             Intent lockIntent = new Intent(this, LockAckActivity.class);
             lockIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(lockIntent);
@@ -165,10 +178,6 @@ public final class AssistantActivity extends Activity {
         repository = SqliteMemoryRepository.getInstance(this);
         sessionOpenedElapsedMs = SystemClock.elapsedRealtime();
         wakeDetectedElapsedMs = getIntent().getLongExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, -1L);
-        if (wakeDetectedElapsedMs > 0L) {
-            long wakeToUiMs = Math.max(0L, sessionOpenedElapsedMs - wakeDetectedElapsedMs);
-            Log.i(TIMING_TAG, "wake_to_ui_ms=" + wakeToUiMs);
-        }
         String mode = getIntent().getStringExtra(AssistantPrefs.EXTRA_MODE);
         teachOnlyMode = "teach".equals(mode);
         typedOnlyMode = "type".equals(mode);
@@ -178,8 +187,8 @@ public final class AssistantActivity extends Activity {
         long nowMs = System.currentTimeMillis();
         String activePlaceId = AssistantPrefs.getValidActivePlaceId(this, nowMs);
         long activeConfirmedAt = activePlaceId == null ? 0L : AssistantPrefs.getActivePlaceConfirmedAtMs(this);
-        if (activePlaceId != null && repository.loadSnapshot().findLocation(activePlaceId) == null) {
-            AssistantPrefs.clearActivePlace(this);
+        boolean missingActivePlace = activePlaceId != null && repository.loadSnapshot().findLocation(activePlaceId) == null;
+        if (missingActivePlace) {
             activePlaceId = null;
             activeConfirmedAt = 0L;
         }
@@ -190,6 +199,16 @@ public final class AssistantActivity extends Activity {
                 activeConfirmedAt,
                 AssistantPrefs.isRearmAfterConversation(this));
 
+        if (requiresEarlyWake && !claimEarlyWake()) {
+            finish();
+            return;
+        }
+        if (missingActivePlace) AssistantPrefs.clearActivePlace(this);
+        if (wakeDetectedElapsedMs > 0L) {
+            long wakeToUiMs = Math.max(0L, sessionOpenedElapsedMs - wakeDetectedElapsedMs);
+            Log.i(TIMING_TAG, "wake_to_ui_ms=" + wakeToUiMs);
+        }
+
         cameraController = new NativeCameraController(this, repository.getPhotoStore(), new NativeCameraController.Listener() {
             @Override
             public void onCameraReady() {
@@ -197,6 +216,16 @@ public final class AssistantActivity extends Activity {
                 cameraOffCurtain.setVisibility(View.GONE);
                 shutterButton.setVisibility(View.VISIBLE);
                 proceedToVoiceAfterCamera();
+            }
+
+            @Override
+            public void onFirstPreviewFrame(long frameElapsedMs) {
+                if (firstPreviewMeasured || !foreground) return;
+                firstPreviewMeasured = true;
+                long fromWake = wakeDetectedElapsedMs > 0L
+                        ? Math.max(0L, frameElapsedMs - wakeDetectedElapsedMs) : -1L;
+                Log.i(TIMING_TAG, "first_preview wake_to_frame_ms=" + fromWake
+                        + " ui_to_frame_ms=" + Math.max(0L, frameElapsedMs - sessionOpenedElapsedMs));
             }
 
             @Override
@@ -283,21 +312,22 @@ public final class AssistantActivity extends Activity {
     }
 
     private void prepareSession() {
+        if (!earlyWakeClaimed && coverLocationId == null) {
+            pendingInitialUtterance = getIntent().getStringExtra(AssistantPrefs.EXTRA_UTTERANCE);
+        }
+        startCameraFlow();
+        if (coverLocationId != null) return;
         voiceController.checkSupport((state, detail) -> runOnUiThread(() -> {
-            if (!foreground || isFinishing()) return;
+            if (isFinishing() || isDestroyed()) return;
+            voiceSupportComplete = true;
             voiceController.warmModelIfNeeded();
-            if (coverLocationId != null) {
-                startCameraFlow();
-                return;
-            }
-            String initialUtterance = getIntent().getStringExtra(AssistantPrefs.EXTRA_UTTERANCE);
-            if (!handoffUtteranceHandled && initialUtterance != null && !initialUtterance.trim().isEmpty()) {
-                initialVoiceStarted = true;
-                pendingInitialHandoff = true;
-                startCameraFlow();
-                consumeInitialHandoff();
+            int waitingTurnId = voiceSupportWaitTurnId;
+            voiceSupportWaitTurnId = -1;
+            if (waitingTurnId == dialogueState.turnId) {
+                if (voiceSupportWaitRequestsPermission) requestMicAndListen();
+                else startListeningTurn();
             } else {
-                startCameraFlow();
+                tryInitialVoiceRequest();
             }
         }));
     }
@@ -384,6 +414,7 @@ public final class AssistantActivity extends Activity {
         shutterButton = SessionIcons.button(this, "camera", "Take a photo");
         shutterButton.setVisibility(View.INVISIBLE);
         shutterButton.setOnClickListener(v -> {
+            discardInitialVoice();
             cancelSpokenReply();
             stopActiveMicSilently();
             cameraController.captureStill();
@@ -639,6 +670,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void showPhotoReview(MemoryModels.PhotoContext photo) {
+        discardInitialVoice();
         stopReplyInterruption();
         discardReviewPhoto();
         reviewingPhoto = photo;
@@ -701,32 +733,50 @@ public final class AssistantActivity extends Activity {
     private long initialVoiceRequestAt;
 
     private void proceedToVoiceAfterCamera() {
-        if (coverLocationId != null || initialVoiceStarted) return;
-        initialVoiceStarted = true;
-        String initialUtterance = getIntent().getStringExtra(AssistantPrefs.EXTRA_UTTERANCE);
-        if (initialUtterance != null && !initialUtterance.trim().isEmpty()) {
-            return;
-        }
-        // The wake worker releases AudioRecord during the foreground handoff.
-        initialVoiceRequestAt = SystemClock.uptimeMillis() + 180L;
-        mainHandler.postAtTime(this::tryInitialVoiceRequest, initialVoiceRequestAt);
+        initialCameraReady = true;
+        tryInitialVoiceRequest();
     }
 
     private void tryInitialVoiceRequest() {
-        if (initialVoiceRequestAt == 0L || SystemClock.uptimeMillis() < initialVoiceRequestAt
-                || !canAcceptVoiceInput()) return;
+        if (initialVoiceStarted || !initialCameraReady || earlyWakePending
+                || coverLocationId != null || awaitingPermission || keyboardOpen || typedOnlyMode
+                || !canAcceptVoiceInput() || reviewOverlay.getVisibility() == View.VISIBLE) return;
+        if (earlyWakeClaimed && !isCurrentEarlyWakeTurn()) {
+            discardInitialVoice();
+            return;
+        }
+        String utterance = pendingInitialUtterance;
+        if (utterance != null && !utterance.trim().isEmpty()) {
+            pendingInitialUtterance = null;
+            initialVoiceStarted = true;
+            voiceCaptureWakeName = dialogueState.wakeName;
+            processUtterance(utterance.trim(), DialogueEngine.Source.VOICE, false);
+            return;
+        }
+        if (!voiceSupportComplete) return;
+        if (!earlyWakeClaimed) {
+            if (initialVoiceRequestAt == 0L) {
+                // The unclaimed wake worker may still be releasing AudioRecord.
+                initialVoiceRequestAt = SystemClock.uptimeMillis() + 180L;
+                mainHandler.postAtTime(this::tryInitialVoiceRequest, initialVoiceRequestAt);
+                return;
+            }
+            if (SystemClock.uptimeMillis() < initialVoiceRequestAt) return;
+        }
+        initialVoiceStarted = true;
         initialVoiceRequestAt = 0L;
         if (typeInput == null || !typeInput.isFocused()) requestMicAndListen();
     }
 
     private void startManualVoiceTurn() {
         if (!canAcceptVoiceInput()) return;
-        initialVoiceStarted = true;
-        initialVoiceRequestAt = 0L;
+        boolean workerWasListening = earlyWakePending;
+        discardInitialVoice();
         boolean audibleReply = ttsPlaybackStarted;
         cancelSpokenReply();
         long delayMs = audibleReply ? DialogueEngine.DEFAULT_TTS_SETTLE_MS
                 : Math.max(0L, dialogueState.readyForResponseAt - System.currentTimeMillis());
+        if (workerWasListening) delayMs = Math.max(delayMs, 180L);
         if (delayMs > 0L) {
             setStatusLabel("Ready", UiKit.READY_GREEN);
             scheduleFollowUp(dialogueState.turnId, delayMs, true);
@@ -736,9 +786,14 @@ public final class AssistantActivity extends Activity {
     }
 
     private void requestMicAndListen() {
-        if (coverLocationId != null || awaitingPermission || typedOnlyMode || keyboardOpen || closingViaFarewell) return;
+        if (coverLocationId != null || awaitingPermission || earlyWakePending || typedOnlyMode
+                || keyboardOpen || closingViaFarewell) return;
         if (!canAcceptVoiceInput()) {
             if (!resumed && !isFinishing()) deferVoiceUntilResumed(true);
+            return;
+        }
+        if (!voiceSupportComplete) {
+            deferVoiceUntilSupport(true);
             return;
         }
         if (!voiceController.isReady()) {
@@ -759,11 +814,16 @@ public final class AssistantActivity extends Activity {
         if (!foreground || typedOnlyMode || keyboardOpen || matchingPlace || isFinishing() || closingViaFarewell || awaitingPermission
                 || reviewOverlay.getVisibility() == View.VISIBLE
                 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
-        if (ttsSpeaking || activeVoiceGeneration != 0) return;
+        if (ttsSpeaking || activeVoiceGeneration != 0 || earlyWakePending) return;
         if (!canAcceptVoiceInput()) {
             if (!resumed) deferVoiceUntilResumed(false);
             return;
         }
+        if (!voiceSupportComplete) {
+            deferVoiceUntilSupport(false);
+            return;
+        }
+        if (!voiceController.isReady()) return;
         voiceCaptureWakeName = dialogueState.wakeName;
         final int captureTurnId = dialogueState.turnId;
         activeVoiceGeneration = voiceController.startListening("assistant", new NativeVoiceController.SessionListener() {
@@ -1228,7 +1288,7 @@ public final class AssistantActivity extends Activity {
                 showVoiceNotice("Offline voice is unavailable. The reply is on screen.");
             }
             dialogueState = DialogueEngine.markTtsFinished(dialogueState, System.currentTimeMillis(), 50L);
-            if (listenAfter && voiceController.isReady()
+            if (listenAfter
                     && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 scheduleFollowUp(turnId, 200L);
             }
@@ -1273,6 +1333,7 @@ public final class AssistantActivity extends Activity {
         stopReplyInterruption();
         clearFollowUpTimer();
         resumeVoiceTurnId = -1;
+        voiceSupportWaitTurnId = -1;
         cancelVisualMatch();
         clearDeferredReply();
         clearPlaybackTimeout();
@@ -1312,8 +1373,18 @@ public final class AssistantActivity extends Activity {
 
     private boolean canAcceptVoiceInput() {
         if (!resumed || !foreground || isFinishing() || isDestroyed()) return false;
+        return isDeviceUnlocked();
+    }
+
+    private boolean isDeviceUnlocked() {
         KeyguardManager keyguard = getSystemService(KeyguardManager.class);
         return keyguard == null || !keyguard.isKeyguardLocked();
+    }
+
+    private void deferVoiceUntilSupport(boolean requestPermission) {
+        if (voiceSupportWaitTurnId != dialogueState.turnId) voiceSupportWaitRequestsPermission = false;
+        voiceSupportWaitTurnId = dialogueState.turnId;
+        voiceSupportWaitRequestsPermission |= requestPermission;
     }
 
     private void deferVoiceUntilResumed(boolean requestPermission) {
@@ -1323,15 +1394,56 @@ public final class AssistantActivity extends Activity {
         resumeVoiceRequestsPermission |= requestPermission;
     }
 
-    private void consumeInitialHandoff() {
-        if (!pendingInitialHandoff || !canAcceptVoiceInput()) return;
-        pendingInitialHandoff = false;
-        handoffUtteranceHandled = true;
-        String utterance = getIntent().getStringExtra(AssistantPrefs.EXTRA_UTTERANCE);
-        voiceCaptureWakeName = dialogueState.wakeName;
-        if (utterance != null && !utterance.trim().isEmpty()) {
-            processUtterance(utterance.trim(), DialogueEngine.Source.VOICE, false);
+    private boolean claimEarlyWake() {
+        if (wakeDetectedElapsedMs <= 0L || typedOnlyMode || teachOnlyMode || coverLocationId != null
+                || getIntent().getStringExtra(AssistantPrefs.EXTRA_UTTERANCE) != null
+                || checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return false;
         }
+        earlyWakeTurnId = dialogueState.turnId;
+        earlyWakeName = dialogueState.wakeName;
+        earlyWakeClaimed = MementoWakeService.claimEarlyWake(wakeDetectedElapsedMs, utterance -> {
+            if (!earlyWakePending) return;
+            earlyWakePending = false;
+            if (utterance == null || !foreground || isFinishing() || keyboardOpen
+                    || reviewOverlay.getVisibility() == View.VISIBLE || !isCurrentEarlyWakeTurn()) {
+                discardInitialVoice();
+                return;
+            }
+            pendingInitialUtterance = utterance;
+            tryInitialVoiceRequest();
+        });
+        earlyWakePending = earlyWakeClaimed;
+        return earlyWakeClaimed;
+    }
+
+    private boolean isCurrentEarlyWakeTurn() {
+        return earlyWakeTurnId == dialogueState.turnId
+                && earlyWakeName.equals(dialogueState.wakeName)
+                && earlyWakeName.equals(AssistantPrefs.getWakeName(this));
+    }
+
+    private void discardInitialVoice() {
+        initialVoiceStarted = true;
+        initialVoiceRequestAt = 0L;
+        pendingInitialUtterance = null;
+        if (earlyWakePending) {
+            earlyWakePending = false;
+            MementoWakeService.cancelEarlyWake(wakeDetectedElapsedMs);
+        }
+    }
+
+    private void discardInitialVoiceOnPause() {
+        if (initialVoiceStarted) return;
+        if (earlyWakeClaimed || (hasPendingInitialUtterance()
+                && (!awaitingPermission || !isDeviceUnlocked()))) {
+            discardInitialVoice();
+        }
+    }
+
+    private boolean hasPendingInitialUtterance() {
+        return pendingInitialUtterance != null && !pendingInitialUtterance.trim().isEmpty();
     }
 
     private void clearFollowUpTimer() {
@@ -1381,6 +1493,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void pauseVoiceForTyping() {
+        discardInitialVoice();
         cancelSpokenReply();
         if (micListening || activeVoiceGeneration > 0) stopActiveMicSilently();
         setStatusLabel("Typing", UiKit.INK_SOFT);
@@ -1543,9 +1656,12 @@ public final class AssistantActivity extends Activity {
     private void toggleCamera() {
         cameraWanted = !cameraWanted;
         if (cameraWanted) {
+            initialCameraReady = false;
             startCameraFlow();
         } else {
+            if (earlyWakeClaimed && !initialVoiceStarted) discardInitialVoice();
             cameraController.stop();
+            proceedToVoiceAfterCamera();
         }
     }
 
@@ -1563,6 +1679,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void stopAndAbandon() {
+        discardInitialVoice();
         pendingVisualPlacement = false;
         cancelSpokenReply();
         stopActiveMicSilently();
@@ -1598,6 +1715,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void closeSessionCleanly() {
+        discardInitialVoice();
         cancelEnrollmentWait();
         cancelSpokenReply();
         stopActiveMicSilently();
@@ -1688,7 +1806,7 @@ public final class AssistantActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
-        consumeInitialHandoff();
+        if (!isDeviceUnlocked() && hasPendingInitialUtterance()) discardInitialVoice();
         int turnId = resumeVoiceTurnId;
         boolean needsPermission = resumeVoiceRequestsPermission;
         resumeVoiceTurnId = -1;
@@ -1702,8 +1820,17 @@ public final class AssistantActivity extends Activity {
     }
 
     @Override
+    protected void onUserLeaveHint() {
+        if (!initialVoiceStarted && hasPendingInitialUtterance()) {
+            discardInitialVoice();
+        }
+        super.onUserLeaveHint();
+    }
+
+    @Override
     protected void onPause() {
         resumed = false;
+        discardInitialVoiceOnPause();
         stopReplyInterruption();
         if (followUpTimer != null) deferVoiceUntilResumed(followUpRequestsPermission);
         else if (activeVoiceGeneration > 0) deferVoiceUntilResumed(false);
@@ -1716,6 +1843,8 @@ public final class AssistantActivity extends Activity {
     @Override
     protected void onStop() {
         foreground = false;
+        discardInitialVoiceOnPause();
+        if (cameraWanted) initialCameraReady = false;
         previewReady = false;
         explicitlySelectedPlace = null;
         if (matchingPlace || pendingVisualPlacement) {
@@ -1738,7 +1867,9 @@ public final class AssistantActivity extends Activity {
         super.onStart();
         if (cameraController == null) return;
         foreground = true;
-        notifyWakeService(MementoWakeService.ACTION_PAUSE_FOR_FOREGROUND);
+        if (sessionInitialized || !earlyWakeClaimed) {
+            notifyWakeService(MementoWakeService.ACTION_PAUSE_FOR_FOREGROUND);
+        }
         if (typedOnlyMode || awaitingPermission) return;
         if (!sessionInitialized) {
             sessionInitialized = true;
@@ -1776,6 +1907,7 @@ public final class AssistantActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        discardInitialVoice();
         cancelEnrollmentWait();
         cancelVisualMatch();
         visionExecutor.execute(() -> {

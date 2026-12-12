@@ -102,15 +102,20 @@ public final class MementoVoiceInteractionSession extends VoiceInteractionSessio
         String src = args == null ? null : args.getString(AssistantPrefs.EXTRA_SOURCE, "assistant_role");
         pendingSource = (src == null || src.trim().isEmpty()) ? "assistant_role" : src.trim();
         pendingWakeElapsedMs = args == null ? -1L : args.getLong(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, -1L);
+        boolean earlyWake = args != null && args.getBoolean(MementoWakeService.EXTRA_EARLY_WAKE, false);
 
         KeyguardManager km = getContext().getSystemService(KeyguardManager.class);
         if (km != null && km.isKeyguardLocked()) {
             pendingUtterance = "";
+            if (earlyWake) {
+                finish();
+                return;
+            }
             // Stay on the privacy-safe locked acknowledgement view until user taps Unlock.
             return;
         }
 
-        launchUnlockedAssistant();
+        launchUnlockedAssistant(earlyWake);
     }
 
     @Override
@@ -143,7 +148,7 @@ public final class MementoVoiceInteractionSession extends VoiceInteractionSessio
         finish();
     }
 
-    private void launchUnlockedAssistant() {
+    private void launchUnlockedAssistant(boolean earlyWake) {
         boolean setupComplete = AssistantPrefs.isOnboardingComplete(getContext());
         Intent launch = new Intent(getContext(), setupComplete ? AssistantActivity.class : MainActivity.class);
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -151,6 +156,9 @@ public final class MementoVoiceInteractionSession extends VoiceInteractionSessio
         launch.putExtra(AssistantPrefs.EXTRA_SOURCE, pendingSource);
         if (pendingWakeElapsedMs > 0L) {
             launch.putExtra(AssistantPrefs.EXTRA_WAKE_DETECTED_ELAPSED_MS, pendingWakeElapsedMs);
+        }
+        if (setupComplete && earlyWake) {
+            launch.putExtra(MementoWakeService.EXTRA_EARLY_WAKE, true);
         }
         if (setupComplete && !pendingUtterance.isEmpty()) {
             launch.putExtra(AssistantPrefs.EXTRA_UTTERANCE, pendingUtterance);

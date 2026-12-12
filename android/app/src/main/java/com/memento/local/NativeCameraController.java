@@ -45,6 +45,7 @@ import java.util.Arrays;
 public final class NativeCameraController {
     public interface Listener {
         void onCameraReady();
+        default void onFirstPreviewFrame(long frameElapsedMs) {}
         void onCameraStopped();
         void onCameraError(String message);
         void onStillCaptured(MemoryModels.PhotoContext photo);
@@ -117,8 +118,10 @@ public final class NativeCameraController {
                 long timestamp = surface.getTimestamp();
                 if (started && previewGeneration == generation && firstTimestamp > 0L
                         && timestamp >= firstTimestamp && timestamp > lastTextureTimestamp) {
+                    boolean firstFrame = lastPreviewFrameElapsedMs < 0L;
                     lastTextureTimestamp = timestamp;
                     lastPreviewFrameElapsedMs = SystemClock.elapsedRealtime();
+                    if (firstFrame) listener.onFirstPreviewFrame(lastPreviewFrameElapsedMs);
                 }
             }
         });
