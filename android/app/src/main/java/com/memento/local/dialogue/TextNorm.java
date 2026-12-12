@@ -21,7 +21,16 @@ public final class TextNorm {
         String cleaned = cleanName(raw);
         if (cleaned.isEmpty()) return "";
         if (cleaned.equals(cleaned.toLowerCase(Locale.ROOT))) {
-            return Character.toUpperCase(cleaned.charAt(0)) + cleaned.substring(1);
+            String[] words = cleaned.split(" ");
+            StringBuilder sb = new StringBuilder(cleaned.length());
+            for (int i = 0; i < words.length; i++) {
+                if (i > 0) sb.append(' ');
+                String w = words[i];
+                if (!w.isEmpty()) {
+                    sb.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1));
+                }
+            }
+            return sb.toString();
         }
         return cleaned;
     }
@@ -69,14 +78,14 @@ public final class TextNorm {
         if (n.matches(".*\\b(home|house|flat|apartment|building|office)\\b.*")) {
             return MemoryModels.LocationKind.HOME;
         }
-        if (n.matches(".*\\b(room|bedroom|kitchen|study|living|lounge|bathroom|hall|hallway|garage|attic|basement|balcony|porch|studio|nursery)\\b.*")) {
-            return MemoryModels.LocationKind.ROOM;
-        }
         if (n.matches(".*\\b(drawer|box|bag|basket|case|pouch|bin|jar|tin|tray|chest|folder|cabinet|cupboard|safe|pocket|backpack|suitcase)\\b.*")) {
             return MemoryModels.LocationKind.CONTAINER;
         }
         if (n.matches(".*\\b(table|desk|shelf|shelves|wardrobe|closet|dresser|nightstand|bedside|sofa|couch|chair|bench|counter|worktop|mantel|rack|stand|bookcase|sideboard)\\b.*")) {
             return MemoryModels.LocationKind.FURNITURE;
+        }
+        if (n.matches(".*\\b(room|bedroom|kitchen|study|living|lounge|bathroom|hall|hallway|garage|attic|basement|balcony|porch|studio|nursery)\\b.*")) {
+            return MemoryModels.LocationKind.ROOM;
         }
         if (n.matches(".*\\b(door|window|wall|corner|hook|peg|entry|entrance|stair|stairs|mirror|fridge|fireplace)\\b.*")) {
             return MemoryModels.LocationKind.LANDMARK;

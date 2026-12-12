@@ -1,0 +1,475 @@
+package com.memento.local.dialogue;
+
+import com.memento.local.AssistantPrefs;
+import com.memento.local.data.MemoryModels;
+
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class DialogueEngineTest {
+    private static MemoryModels.MemorySnapshot sampleSnapshot() {
+        MemoryModels.LocationRecord bedroom = new MemoryModels.LocationRecord(
+                "loc-bedroom", "Bedroom", MemoryModels.LocationKind.ROOM, null,
+                "2026-10-01T10:00:00Z", "2026-10-01T10:00:00Z", null);
+        MemoryModels.LocationRecord office = new MemoryModels.LocationRecord(
+                "loc-office", "Office", MemoryModels.LocationKind.ROOM, null,
+                "2026-10-01T10:00:00Z", "2026-10-01T10:00:00Z", null);
+        MemoryModels.LocationRecord bedroomDesk = new MemoryModels.LocationRecord(
+                "loc-bed-table", "Study Table", MemoryModels.LocationKind.FURNITURE, "loc-bedroom",
+                "2026-10-01T10:05:00Z", "2026-10-01T10:05:00Z", null);
+        MemoryModels.LocationRecord officeDesk = new MemoryModels.LocationRecord(
+                "loc-off-table", "Study Table", MemoryModels.LocationKind.FURNITURE, "loc-office",
+                "2026-10-01T10:06:00Z", "2026-10-01T10:06:00Z", null);
+
+        MemoryModels.ObjectRecord keys = new MemoryModels.ObjectRecord(
+                "obj-keys", "Keys", Arrays.asList("House Keys", "Silver Keys"),
+                "2026-10-01T10:10:00Z", "2026-10-02T08:00:00Z");
+
+        MemoryModels.PlacementRecord older = new MemoryModels.PlacementRecord(
+                "pl-1", "obj-keys", "loc-office", "", "2026-10-01T10:10:00Z", "form", null);
+        MemoryModels.PlacementRecord latest = new MemoryModels.PlacementRecord(
+                "pl-2", "obj-keys", "loc-bed-table", "", "2026-10-02T08:00:00Z", "command", null);
+
+        return new MemoryModels.MemorySnapshot(
+                Arrays.asList(bedroom, office, bedroomDesk, officeDesk),
+                Collections.singletonList(keys),
+                Arrays.asList(older, latest));
+    }
+
+    private static MemoryModels.MemorySnapshot uniquePlaceSnapshot() {
+        MemoryModels.LocationRecord bedroom = new MemoryModels.LocationRecord(
+                "loc-bedroom", "Bedroom", MemoryModels.LocationKind.ROOM, null,
+                "2026-10-01T10:00:00Z", "2026-10-01T10:00:00Z", null);
+        MemoryModels.LocationRecord studyTable = new MemoryModels.LocationRecord(
+                "loc-study", "Study Table", MemoryModels.LocationKind.FURNITURE, "loc-bedroom",
+                "2026-10-01T10:05:00Z", "2026-10-01T10:05:00Z", null);
+        return new MemoryModels.MemorySnapshot(
+                Arrays.asList(bedroom, studyTable),
+                Collections.emptyList(),
+                Collections.emptyList());
+    }
+
+    /**
+     * Exact 5-step hands-free APK demo cycle across 3 separate wake/close/reopen sessions:
+     * 1) Wake 1 -> "This is my study table" -> saves once, sets active place, rearms mic for goodbye.
+     * 2) "OK, bye Nova" -> FAREWELL_CLOSE, keeps saved place + 10-min active context.
+     * 3) Wake 2 (reopened 3 min later) -> exact telegraphic "keys here" -> saves once at Study Table,
+     *    stale duplicate callback produces zero extra entry, rearms mic for goodbye.
+     * 4) "okay bye Nova" -> FAREWELL_CLOSE.
+     * 5) Wake 3 (reopened 6 min later) -> "where keys?" -> speaks actual latest confirmed Study Table
+     *    with timestamp, provenance, and possible-moved caveat, zero duplicate placements.
+     */
+    @Test
+    public void fullFiveStepHandsFreeDemoCycleAcrossThreeWakeSessions() {
+        List<MemoryModels.LocationRecord> locs = new ArrayList<>();
+        List<MemoryModels.ObjectRecord> objs = new ArrayList<>();
+        List<MemoryModels.PlacementRecord> pls = new ArrayList<>();
+
+        long t0 = 1_000_000L;
+
+        // === STEP 1: Wake 1 -> "This is my study table" ===
+        DialogueEngine.State wake1 = DialogueEngine.createInitialState("Nova", null, 0L, true);
+        DialogueEngine.Transition teachTr = DialogueEngine.handleUtterance(
+                wake1,
+                new MemoryModels.MemorySnapshot(locs, objs, pls),
+                "This is my study table",
+                DialogueEngine.Source.VOICE, false, false,
+                wake1.turnId, t0, false, "Nova");
+
+        assertEquals(DialogueEngine.EffectKind.COMMIT_TEACH, teachTr.effect.kind);
+        assertNotNull(teachTr.effect.proposal);
+        assertEquals("Study Table", teachTr.effect.proposal.placeName);
+        assertNull(teachTr.effect.proposal.existingLocationId);
+
+        // Simulated DB save for Step 1
+        locs.add(new MemoryModels.LocationRecord(
+                "loc-study-1", "Study Table", MemoryModels.LocationKind.FURNITURE, null,
+                "2026-12-12T10:00:00Z", "2026-12-12T10:00:00Z", null));
+        String persistedActivePlaceId = "loc-study-1";
+        long persistedActiveAtMs = t0 + 100L;
+
+        DialogueEngine.Transition teachDone = DialogueEngine.commitSucceeded(
+                teachTr.state,
+                "Saved place \"Study Table\" (Here · Study Table).",
+                "Saved Study Table.",
+                persistedActivePlaceId,
+                persistedActiveAtMs);
+        assertEquals(DialogueEngine.Phase.ANSWERED, teachDone.state.phase);
+        assertEquals(DialogueEngine.EffectKind.SPEAK, teachDone.effect.kind);
+        // MUST rearm bounded foreground conversation mic after readback so "OK, bye Nova" is heard!
+        assertTrue(teachDone.effect.listenAfter);
+        assertEquals("loc-study-1", teachDone.state.activePlaceId);
+
+        // Repeating the exact same teach statement selects existing place without creating a duplicate!
+        DialogueEngine.State afterTeachTts = DialogueEngine.markTtsFinished(teachDone.state, t0 + 1_500L, 450L);
+        DialogueEngine.Transition repeatTeach = DialogueEngine.handleUtterance(
+                afterTeachTts,
+                new MemoryModels.MemorySnapshot(locs, objs, pls),
+                "This is my study table",
+                DialogueEngine.Source.VOICE, false, false,
+                afterTeachTts.turnId, t0 + 2_200L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_TEACH, repeatTeach.effect.kind);
+        assertEquals("loc-study-1", repeatTeach.effect.proposal.existingLocationId);
+
+        // === STEP 2: "OK, bye Nova" -> FAREWELL_CLOSE ===
+        DialogueEngine.Transition bye1 = DialogueEngine.handleUtterance(
+                afterTeachTts,
+                new MemoryModels.MemorySnapshot(locs, objs, pls),
+                "OK, bye Nova",
+                DialogueEngine.Source.VOICE, false, false,
+                afterTeachTts.turnId, t0 + 3_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.FAREWELL_CLOSE, bye1.effect.kind);
+        assertFalse(bye1.effect.listenAfter);
+        assertEquals(1, locs.size());
+        assertEquals(0, pls.size());
+
+        // === STEP 3: Wake 2 (reopened 3 minutes later, within 10-min TTL) -> exact "keys here" ===
+        long tWake2 = t0 + 180_000L;
+        DialogueEngine.State wake2 = DialogueEngine.createInitialState(
+                "Nova", persistedActivePlaceId, persistedActiveAtMs, true);
+        DialogueEngine.Transition rememberTr = DialogueEngine.handleUtterance(
+                wake2,
+                new MemoryModels.MemorySnapshot(locs, objs, pls),
+                "keys here",
+                DialogueEngine.Source.VOICE, false, false,
+                wake2.turnId, tWake2, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, rememberTr.effect.kind);
+        assertNotNull(rememberTr.effect.proposal);
+        assertEquals("Keys", rememberTr.effect.proposal.objectName);
+        assertEquals("loc-study-1", rememberTr.effect.proposal.locationId);
+        assertEquals("Study Table", rememberTr.effect.proposal.locationPath);
+
+        // Simulated DB save ONCE
+        objs.add(new MemoryModels.ObjectRecord(
+                "obj-keys-1", "Keys", Collections.emptyList(),
+                "2026-12-12T10:03:00Z", "2026-12-12T10:03:00Z"));
+        pls.add(new MemoryModels.PlacementRecord(
+                "pl-keys-1", "obj-keys-1", "loc-study-1", "",
+                "2026-12-12T10:03:00Z", "command", null));
+
+        DialogueEngine.Transition rememberDone = DialogueEngine.commitSucceeded(
+                rememberTr.state,
+                "Saved Keys at Study Table.",
+                "Saved Keys at Study Table.",
+                null,
+                tWake2 + 100L);
+        assertTrue(rememberDone.effect.listenAfter);
+        assertEquals(1, pls.size());
+
+        // Stale/duplicate callback with old turnId MUST NOT duplicate placement!
+        DialogueEngine.Transition duplicateCallback = DialogueEngine.handleUtterance(
+                rememberDone.state,
+                new MemoryModels.MemorySnapshot(locs, objs, pls),
+                "keys here",
+                DialogueEngine.Source.VOICE, false, false,
+                wake2.turnId, tWake2 + 300L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.NONE, duplicateCallback.effect.kind);
+        assertEquals(1, pls.size());
+
+        // === STEP 4: "okay bye Nova" -> FAREWELL_CLOSE ===
+        DialogueEngine.State afterRemTts = DialogueEngine.markTtsFinished(rememberDone.state, tWake2 + 1_500L, 450L);
+        DialogueEngine.Transition bye2 = DialogueEngine.handleUtterance(
+                afterRemTts,
+                new MemoryModels.MemorySnapshot(locs, objs, pls),
+                "okay bye Nova",
+                DialogueEngine.Source.VOICE, false, false,
+                afterRemTts.turnId, tWake2 + 2_200L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.FAREWELL_CLOSE, bye2.effect.kind);
+
+        // === STEP 5: Wake 3 (reopened 6 minutes later) -> "where keys?" ===
+        long tWake3 = t0 + 360_000L;
+        DialogueEngine.State wake3 = DialogueEngine.createInitialState(
+                "Nova", persistedActivePlaceId, persistedActiveAtMs, true);
+        DialogueEngine.Transition recallTr = DialogueEngine.handleUtterance(
+                wake3,
+                new MemoryModels.MemorySnapshot(locs, objs, pls),
+                "where keys?",
+                DialogueEngine.Source.VOICE, false, false,
+                wake3.turnId, tWake3, false, "Nova");
+
+        assertEquals(DialogueEngine.Phase.ANSWERED, recallTr.state.phase);
+        assertEquals(DialogueEngine.EffectKind.SPEAK, recallTr.effect.kind);
+        assertTrue(recallTr.effect.listenAfter);
+        assertNotNull(recallTr.state.recallResult);
+        assertEquals(MemoryModels.RecallStatus.FOUND, recallTr.state.recallResult.status);
+        assertEquals("Study Table", recallTr.state.recallResult.locationPath);
+        assertEquals("pl-keys-1", recallTr.state.recallResult.placement.id);
+        assertTrue(recallTr.state.message.contains("2026-12-12T10:03:00Z"));
+        assertTrue(recallTr.state.message.contains("recorded via command"));
+        assertTrue(recallTr.state.message.toLowerCase().contains("may have been moved"));
+        assertTrue(recallTr.state.message.toLowerCase().contains("does not verify"));
+        assertTrue(recallTr.effect.speakText.toLowerCase().contains("may have been moved"));
+        // Zero repeat entries created across cycles!
+        assertEquals(1, locs.size());
+        assertEquals(1, objs.size());
+        assertEquals(1, pls.size());
+    }
+
+    @Test
+    public void explicitRememberAndTeachAuthorizeDirectlyWithRealUniqueParent() {
+        MemoryModels.MemorySnapshot data = uniquePlaceSnapshot();
+        DialogueEngine.State s0 = DialogueEngine.createInitialState("Nova", null, 0L, true);
+
+        // One-utterance wake + remember -> direct COMMIT_REMEMBER
+        DialogueEngine.Transition rem = DialogueEngine.handleUtterance(
+                s0, data, "Nova, I left my keys on the study table",
+                DialogueEngine.Source.VOICE, true, false,
+                s0.turnId, 1_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, rem.effect.kind);
+        assertEquals("Keys", rem.effect.proposal.objectName);
+        assertEquals("loc-study", rem.effect.proposal.locationId);
+        assertEquals("Bedroom → Study Table", rem.effect.proposal.locationPath);
+
+        // Nested teach with real unique parent -> direct COMMIT_TEACH
+        DialogueEngine.Transition nested = DialogueEngine.handleUtterance(
+                s0, data, "This is my nightstand in my bedroom",
+                DialogueEngine.Source.VOICE, false, false,
+                s0.turnId, 2_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_TEACH, nested.effect.kind);
+        assertEquals("Nightstand", nested.effect.proposal.placeName);
+        assertEquals("loc-bedroom", nested.effect.proposal.parentId);
+        assertEquals("Bedroom", nested.effect.proposal.parentPath);
+
+        // Teach with non-existent parent MUST NOT invent parent -> asks one focused follow-up
+        DialogueEngine.Transition missingParent = DialogueEngine.handleUtterance(
+                s0, data, "This is my desk in the attic",
+                DialogueEngine.Source.VOICE, false, false,
+                s0.turnId, 3_000L, false, "Nova");
+        assertEquals(DialogueEngine.Phase.FOLLOWUP, missingParent.state.phase);
+        assertEquals(DialogueEngine.EffectKind.SPEAK, missingParent.effect.kind);
+        assertNotNull(missingParent.state.followUp);
+        assertEquals(DialogueEngine.FollowUpKind.CLARIFY_PARENT, missingParent.state.followUp.kind);
+    }
+
+    @Test
+    public void activePlaceContextHonorsTenMinuteTtlAndDeletionInvalidation() {
+        MemoryModels.MemorySnapshot data = uniquePlaceSnapshot();
+        long confirmedAt = 10_000L;
+
+        // 1. No active place -> refuses to guess and asks one focused location question
+        DialogueEngine.State noActive = DialogueEngine.createInitialState("Nova", null, 0L, true);
+        DialogueEngine.Transition tAsk = DialogueEngine.handleUtterance(
+                noActive, data, "keys here",
+                DialogueEngine.Source.VOICE, false, false,
+                noActive.turnId, confirmedAt, false, "Nova");
+        assertEquals(DialogueEngine.Phase.FOLLOWUP, tAsk.state.phase);
+        assertTrue(tAsk.state.message.toLowerCase().contains("does not guess"));
+
+        // 2. Within 10-minute TTL -> "my keys are here" and "I left my keys here" commit directly
+        DialogueEngine.State active = DialogueEngine.createInitialState("Nova", "loc-study", confirmedAt, true);
+        DialogueEngine.Transition withinTtl = DialogueEngine.handleUtterance(
+                active, data, "my keys are here",
+                DialogueEngine.Source.VOICE, false, false,
+                active.turnId, confirmedAt + AssistantPrefs.ACTIVE_PLACE_TTL_MS - 1_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, withinTtl.effect.kind);
+        assertEquals("loc-study", withinTtl.effect.proposal.locationId);
+
+        DialogueEngine.Transition leftHere = DialogueEngine.handleUtterance(
+                active, data, "I left my keys here",
+                DialogueEngine.Source.VOICE, false, false,
+                active.turnId, confirmedAt + 60_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, leftHere.effect.kind);
+        assertEquals("loc-study", leftHere.effect.proposal.locationId);
+
+        // 3. Past 10-minute TTL -> context expired, MUST NOT guess, asks focused location follow-up!
+        DialogueEngine.Transition expired = DialogueEngine.handleUtterance(
+                active, data, "keys here",
+                DialogueEngine.Source.VOICE, false, false,
+                active.turnId, confirmedAt + AssistantPrefs.ACTIVE_PLACE_TTL_MS + 1L, false, "Nova");
+        assertEquals(DialogueEngine.Phase.FOLLOWUP, expired.state.phase);
+        assertNull(expired.state.activePlaceId);
+        assertTrue(expired.state.message.toLowerCase().contains("does not guess"));
+
+        // 4. Active place deleted from snapshot -> MUST NOT guess, asks focused location follow-up!
+        MemoryModels.MemorySnapshot afterDelete = new MemoryModels.MemorySnapshot(
+                Collections.singletonList(data.locations.get(0)), // Bedroom only; loc-study deleted!
+                Collections.emptyList(),
+                Collections.emptyList());
+        DialogueEngine.Transition deletedActive = DialogueEngine.handleUtterance(
+                active, afterDelete, "keys here",
+                DialogueEngine.Source.VOICE, false, false,
+                active.turnId, confirmedAt + 5_000L, false, "Nova");
+        assertEquals(DialogueEngine.Phase.FOLLOWUP, deletedActive.state.phase);
+        assertNull(deletedActive.state.activePlaceId);
+    }
+
+    @Test
+    public void farewellWorksInEveryActivePhaseAndDiscardsPendingQuestionWithoutMutation() {
+        MemoryModels.MemorySnapshot data = sampleSnapshot();
+        DialogueEngine.State s0 = DialogueEngine.createInitialState("Nova", null, 0L, true);
+
+        // Enter FOLLOWUP (two "Study Table" places exist -> ambiguous)
+        DialogueEngine.Transition followUp = DialogueEngine.handleUtterance(
+                s0, data, "I left my passport on the study table",
+                DialogueEngine.Source.VOICE, false, false,
+                s0.turnId, 1_000L, false, "Nova");
+        assertEquals(DialogueEngine.Phase.FOLLOWUP, followUp.state.phase);
+        assertNotNull(followUp.state.followUp);
+
+        // Saying "bye Nova" during FOLLOWUP discards the pending question immediately!
+        DialogueEngine.Transition byeDuringFollowUp = DialogueEngine.handleUtterance(
+                followUp.state, data, "bye Nova",
+                DialogueEngine.Source.VOICE, false, false,
+                followUp.state.turnId, 2_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.FAREWELL_CLOSE, byeDuringFollowUp.effect.kind);
+        assertEquals(DialogueEngine.Phase.IDLE, byeDuringFollowUp.state.phase);
+        assertNull(byeDuringFollowUp.state.followUp);
+        assertNull(byeDuringFollowUp.state.proposal);
+
+        // Renamed wake word "Mira" ignores "OK, bye Nova" and closes on "OK, bye Mira"
+        DialogueEngine.State mira = DialogueEngine.createInitialState("Mira", null, 0L, true);
+        DialogueEngine.Transition oldBye = DialogueEngine.handleUtterance(
+                mira, data, "OK, bye Nova",
+                DialogueEngine.Source.VOICE, false, false,
+                mira.turnId, 3_000L, false, "Mira");
+        assertFalse(oldBye.effect.kind == DialogueEngine.EffectKind.FAREWELL_CLOSE);
+
+        DialogueEngine.Transition newBye = DialogueEngine.handleUtterance(
+                mira, data, "OK, bye Mira",
+                DialogueEngine.Source.VOICE, false, false,
+                mira.turnId, 4_000L, false, "Mira");
+        assertEquals(DialogueEngine.EffectKind.FAREWELL_CLOSE, newBye.effect.kind);
+    }
+
+    @Test
+    public void ambiguousLocationAllowsSingleFollowUpUniqueFullPathAndCleanAbandon() {
+        MemoryModels.MemorySnapshot data = sampleSnapshot();
+        DialogueEngine.State s0 = DialogueEngine.createInitialState("Nova", null, 0L, true);
+
+        DialogueEngine.Transition t1 = DialogueEngine.handleUtterance(
+                s0, data, "I left my passport on the study table",
+                DialogueEngine.Source.TYPED, false, false,
+                s0.turnId, 1_000L, false, "Nova");
+        assertEquals(DialogueEngine.Phase.FOLLOWUP, t1.state.phase);
+        assertEquals(2, t1.state.followUp.options.size());
+
+        // Path A: resolve via unique full path -> direct COMMIT_REMEMBER
+        DialogueEngine.Transition resolved = DialogueEngine.handleUtterance(
+                t1.state, data, "Bedroom → Study Table",
+                DialogueEngine.Source.TYPED, false, false,
+                t1.state.turnId, 2_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, resolved.effect.kind);
+        assertEquals("loc-bed-table", resolved.effect.proposal.locationId);
+
+        // Path B: abandon cleanly on "I don't know", "skip", or "stop"
+        for (String cancel : Arrays.asList("I don't know", "skip", "stop")) {
+            DialogueEngine.Transition abandoned = DialogueEngine.handleUtterance(
+                    t1.state, data, cancel,
+                    DialogueEngine.Source.VOICE, false, false,
+                    t1.state.turnId, 2_000L, false, "Nova");
+            assertEquals(DialogueEngine.Phase.IDLE, abandoned.state.phase);
+            if ("stop".equals(cancel)) {
+                assertEquals(DialogueEngine.EffectKind.NONE, abandoned.effect.kind);
+            } else {
+                assertEquals(DialogueEngine.EffectKind.SPEAK, abandoned.effect.kind);
+            }
+            assertNull(abandoned.state.proposal);
+            assertNull(abandoned.state.followUp);
+        }
+
+        // Path C: still ambiguous answer -> MUST abandon after 1 follow-up (never loops!)
+        DialogueEngine.Transition stillAmbig = DialogueEngine.handleUtterance(
+                t1.state, data, "Study Table",
+                DialogueEngine.Source.VOICE, false, false,
+                t1.state.turnId, 2_000L, false, "Nova");
+        assertEquals(DialogueEngine.Phase.IDLE, stillAmbig.state.phase);
+        assertNull(stillAmbig.state.followUp);
+    }
+
+    @Test
+    public void noHiddenWritesOnGenericWordsDestructiveVoiceTtsEchoStaleTurnOrRename() {
+        MemoryModels.MemorySnapshot data = uniquePlaceSnapshot();
+        DialogueEngine.State active = DialogueEngine.createInitialState("Nova", "loc-study", 1_000L, true);
+
+        // Generic/non-object telegraphic phrases MUST NOT write
+        for (String noise : Arrays.asList("come here", "stay here", "look here", "it here", "hello there", "um")) {
+            DialogueEngine.Transition tr = DialogueEngine.handleUtterance(
+                    active, data, noise,
+                    DialogueEngine.Source.VOICE, false, false,
+                    active.turnId, 2_000L, false, "Nova");
+            assertFalse("Unexpected commit for: " + noise,
+                    tr.effect.kind == DialogueEngine.EffectKind.COMMIT_REMEMBER
+                            || tr.effect.kind == DialogueEngine.EffectKind.COMMIT_TEACH);
+        }
+
+        // Destructive voice utterance refused; never writes/deletes
+        DialogueEngine.Transition del = DialogueEngine.handleUtterance(
+                active, sampleSnapshot(), "Nova, delete my keys",
+                DialogueEngine.Source.VOICE, true, false,
+                active.turnId, 2_500L, false, "Nova");
+        assertEquals(DialogueEngine.Phase.ANSWERED, del.state.phase);
+        assertTrue(del.state.message.toLowerCase().contains("never done by voice"));
+
+        // Active TTS echo rejected completely
+        DialogueEngine.Transition duringTts = DialogueEngine.handleUtterance(
+                active, data, "keys here",
+                DialogueEngine.Source.VOICE, false, false,
+                active.turnId, 3_000L, true, "Nova");
+        assertEquals(DialogueEngine.EffectKind.NONE, duringTts.effect.kind);
+
+        // Pre-settle echo rejected completely
+        DialogueEngine.State settling = DialogueEngine.markTtsFinished(active, 4_000L, 450L);
+        DialogueEngine.Transition preSettle = DialogueEngine.handleUtterance(
+                settling, data, "keys here",
+                DialogueEngine.Source.VOICE, false, false,
+                settling.turnId, 4_100L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.NONE, preSettle.effect.kind);
+
+        // Stale turnId rejected completely
+        DialogueEngine.Transition stale = DialogueEngine.handleUtterance(
+                active, data, "keys here",
+                DialogueEngine.Source.VOICE, false, false,
+                active.turnId - 1, 5_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.NONE, stale.effect.kind);
+
+        // Renamed wake word ignores old capture name
+        DialogueEngine.State renamed = DialogueEngine.setWakeName(active, "Mira");
+        DialogueEngine.Transition oldCapture = DialogueEngine.handleUtterance(
+                renamed, data, "Nova, where are my keys?",
+                DialogueEngine.Source.VOICE, true, false,
+                renamed.turnId, 6_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.NONE, oldCapture.effect.kind);
+    }
+
+    @Test
+    public void rearmIsOptInAndStrictlyBoundedByMaxTurns() {
+        MemoryModels.MemorySnapshot data = sampleSnapshot();
+
+        // Opt-out -> never rearms
+        DialogueEngine.State optedOut = DialogueEngine.createInitialState("Nova", null, 0L, false);
+        DialogueEngine.Transition trOut = DialogueEngine.handleUtterance(
+                optedOut, data, "Where are my keys?",
+                DialogueEngine.Source.VOICE, false, false,
+                optedOut.turnId, 1_000L, false, "Nova");
+        assertFalse(trOut.state.rearmEligible);
+        assertFalse(trOut.effect.listenAfter);
+
+        // Opt-in -> rearms after spoken answer, bounded by MAX_TURNS_PER_SESSION
+        DialogueEngine.State optedIn = DialogueEngine.createInitialState("Nova", null, 0L, true);
+        DialogueEngine.Transition trIn = DialogueEngine.handleUtterance(
+                optedIn, data, "Where are my keys?",
+                DialogueEngine.Source.VOICE, false, false,
+                optedIn.turnId, 1_000L, false, "Nova");
+        assertTrue(trIn.state.rearmEligible);
+        assertTrue(trIn.effect.listenAfter);
+
+        DialogueEngine.State current = trIn.state;
+        for (int i = 1; i < DialogueEngine.MAX_TURNS_PER_SESSION; i++) {
+            current = DialogueEngine.handleUtterance(
+                    current, data, "Where are my keys?",
+                    DialogueEngine.Source.VOICE, false, false,
+                    current.turnId, 1_000L + i * 1_000L, false, "Nova").state;
+        }
+        assertFalse(current.rearmEligible);
+    }
+}

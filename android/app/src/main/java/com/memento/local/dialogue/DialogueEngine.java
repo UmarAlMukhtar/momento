@@ -539,7 +539,18 @@ public final class DialogueEngine {
 
         // 3. Abandon check works in every phase.
         if (isAbandonUtterance(text)) {
-            return abandon(state, "Stopped. Nothing was saved.");
+            boolean explicitStop = text.toLowerCase(Locale.ROOT).startsWith("stop");
+            if (explicitStop) {
+                return abandon(state, "Stopped. Nothing was saved.");
+            }
+            int nextTurn = state.turnId + 1;
+            String msg = "Okay, skipped. Nothing was saved.";
+            boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
+            State next = new State(
+                    Phase.IDLE, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
+                    nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
+                    text, msg, msg, null, null, null, null, canRearm);
+            return new Transition(next, Effect.speak(msg, canRearm, nextTurn));
         }
 
         // 4. Guard against destructive voice intents: NEVER delete by voice!
