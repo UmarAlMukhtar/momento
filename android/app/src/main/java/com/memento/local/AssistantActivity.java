@@ -71,6 +71,7 @@ public final class AssistantActivity extends Activity {
     private NativeCameraController cameraController;
     private NativeVoiceController voiceController;
     private OfflineTtsManager ttsManager;
+    private ReplyInterruptListener replyInterruptListener;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private DialogueEngine.State dialogueState;
@@ -80,8 +81,16 @@ public final class AssistantActivity extends Activity {
     private boolean sessionInitialized;
     private boolean handoffUtteranceHandled;
     private String speakingId;
+    private String speakingReply;
+    private long replyInterruptGeneration;
+    private boolean resumed;
+    private int resumeVoiceTurnId = -1;
+    private boolean resumeVoiceRequestsPermission;
+    private boolean pendingInitialHandoff;
     private Runnable deferredReply;
     private Runnable playbackTimeout;
+    private Runnable followUpTimer;
+    private boolean followUpRequestsPermission;
     private String coverLocationId; // non-null when launched strictly to capture a place cover
     private boolean cameraWanted = true;
     private boolean previewReady;
@@ -105,6 +114,7 @@ public final class AssistantActivity extends Activity {
     private int activeVoiceGeneration;
     private String voiceCaptureWakeName = "";
     private boolean ttsSpeaking;
+    private boolean ttsPlaybackStarted;
     private boolean pendingListenAfterTts;
     private int pendingListenTurnId;
 
@@ -217,6 +227,7 @@ public final class AssistantActivity extends Activity {
         });
 
         voiceController = new NativeVoiceController(this);
+        replyInterruptListener = new ReplyInterruptListener(this);
         ttsManager = new OfflineTtsManager(this, new OfflineTtsManager.Listener() {
             @Override
             public void onTtsReadyChanged(boolean ready, String detail) {
@@ -227,17 +238,22 @@ public final class AssistantActivity extends Activity {
             public void onTtsStart(String utteranceId) {
                 if (!utteranceId.equals(speakingId) || !foreground) return;
                 ttsSpeaking = true;
-                // Strictly suppress mic self-listening while Memento speaks.
+                ttsPlaybackStarted = true;
+                // Only the dedicated name detector may listen during playback.
                 stopActiveMicSilently();
                 setStatusLabel("Speaking", UiKit.EMBER);
+                startReplyInterruption(utteranceId);
             }
 
             @Override
             public void onTtsDone(String utteranceId) {
                 if (!utteranceId.equals(speakingId) || !foreground) return;
+                stopReplyInterruption();
                 clearPlaybackTimeout();
                 speakingId = null;
+                speakingReply = null;
                 ttsSpeaking = false;
+                ttsPlaybackStarted = false;
                 dialogueState = DialogueEngine.markTtsFinished(
                         dialogueState, System.currentTimeMillis(), DialogueEngine.DEFAULT_TTS_SETTLE_MS);
                 if (!closingViaFarewell && pendingListenAfterTts && pendingListenTurnId == dialogueState.turnId) {
@@ -276,11 +292,10 @@ public final class AssistantActivity extends Activity {
             }
             String initialUtterance = getIntent().getStringExtra(AssistantPrefs.EXTRA_UTTERANCE);
             if (!handoffUtteranceHandled && initialUtterance != null && !initialUtterance.trim().isEmpty()) {
-                handoffUtteranceHandled = true;
                 initialVoiceStarted = true;
+                pendingInitialHandoff = true;
                 startCameraFlow();
-                voiceCaptureWakeName = dialogueState.wakeName;
-                processUtterance(initialUtterance.trim(), DialogueEngine.Source.VOICE, false);
+                consumeInitialHandoff();
             } else {
                 startCameraFlow();
             }
@@ -381,9 +396,8 @@ public final class AssistantActivity extends Activity {
             audioOrbView.setOnClickListener(v -> {
                 if (micListening) {
                     voiceController.stopListening("assistant", activeVoiceGeneration);
-                } else {
-                    cancelSpokenReply();
-                    requestMicAndListen();
+                } else if (activeVoiceGeneration == 0) {
+                    startManualVoiceTurn();
                 }
             });
             addControl(voiceControls, audioOrbView, 88);
@@ -625,6 +639,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void showPhotoReview(MemoryModels.PhotoContext photo) {
+        stopReplyInterruption();
         discardReviewPhoto();
         reviewingPhoto = photo;
         Bitmap bmp = repository.getPhotoStore().decodeBitmap(photo.fileName);
@@ -683,6 +698,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private boolean initialVoiceStarted;
+    private long initialVoiceRequestAt;
 
     private void proceedToVoiceAfterCamera() {
         if (coverLocationId != null || initialVoiceStarted) return;
@@ -692,15 +708,39 @@ public final class AssistantActivity extends Activity {
             return;
         }
         // The wake worker releases AudioRecord during the foreground handoff.
-        mainHandler.postDelayed(() -> {
-            if (foreground && !isFinishing() && (typeInput == null || !typeInput.isFocused())) {
-                requestMicAndListen();
-            }
-        }, 180L);
+        initialVoiceRequestAt = SystemClock.uptimeMillis() + 180L;
+        mainHandler.postAtTime(this::tryInitialVoiceRequest, initialVoiceRequestAt);
+    }
+
+    private void tryInitialVoiceRequest() {
+        if (initialVoiceRequestAt == 0L || SystemClock.uptimeMillis() < initialVoiceRequestAt
+                || !canAcceptVoiceInput()) return;
+        initialVoiceRequestAt = 0L;
+        if (typeInput == null || !typeInput.isFocused()) requestMicAndListen();
+    }
+
+    private void startManualVoiceTurn() {
+        if (!canAcceptVoiceInput()) return;
+        initialVoiceStarted = true;
+        initialVoiceRequestAt = 0L;
+        boolean audibleReply = ttsPlaybackStarted;
+        cancelSpokenReply();
+        long delayMs = audibleReply ? DialogueEngine.DEFAULT_TTS_SETTLE_MS
+                : Math.max(0L, dialogueState.readyForResponseAt - System.currentTimeMillis());
+        if (delayMs > 0L) {
+            setStatusLabel("Ready", UiKit.READY_GREEN);
+            scheduleFollowUp(dialogueState.turnId, delayMs, true);
+        } else {
+            requestMicAndListen();
+        }
     }
 
     private void requestMicAndListen() {
-        if (coverLocationId != null) return;
+        if (coverLocationId != null || awaitingPermission || typedOnlyMode || keyboardOpen || closingViaFarewell) return;
+        if (!canAcceptVoiceInput()) {
+            if (!resumed && !isFinishing()) deferVoiceUntilResumed(true);
+            return;
+        }
         if (!voiceController.isReady()) {
             setStatusLabel("Typed only", UiKit.INK_MUTED);
             showReply("Voice is unavailable. You can type a command.");
@@ -719,7 +759,11 @@ public final class AssistantActivity extends Activity {
         if (!foreground || typedOnlyMode || keyboardOpen || matchingPlace || isFinishing() || closingViaFarewell || awaitingPermission
                 || reviewOverlay.getVisibility() == View.VISIBLE
                 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
-        if (ttsSpeaking) return;
+        if (ttsSpeaking || activeVoiceGeneration != 0) return;
+        if (!canAcceptVoiceInput()) {
+            if (!resumed) deferVoiceUntilResumed(false);
+            return;
+        }
         voiceCaptureWakeName = dialogueState.wakeName;
         final int captureTurnId = dialogueState.turnId;
         activeVoiceGeneration = voiceController.startListening("assistant", new NativeVoiceController.SessionListener() {
@@ -779,10 +823,12 @@ public final class AssistantActivity extends Activity {
             private void handleVoiceResult(int generation, String text, String editable,
                     NativeVoiceController.TurnTiming timing) {
                 if (generation != activeVoiceGeneration) return;
+                activeVoiceGeneration = 0;
                 micListening = false;
                 setOrbInactive();
                 clearLiveVoiceRow();
                 setStatusLabel("Ready", UiKit.READY_GREEN);
+                if (!canAcceptVoiceInput() || captureTurnId != dialogueState.turnId) return;
 
                 // Suggestions prefill the editor. The original transcript drives voice confirmation.
                 if (typeInput != null) {
@@ -817,6 +863,7 @@ public final class AssistantActivity extends Activity {
             @Override
             public void onError(int generation, String code, String detail) {
                 if (generation != activeVoiceGeneration) return;
+                activeVoiceGeneration = 0;
                 micListening = false;
                 setOrbInactive();
                 clearLiveVoiceRow();
@@ -831,6 +878,7 @@ public final class AssistantActivity extends Activity {
             @Override
             public void onCancelled(int generation, String detail) {
                 if (generation != activeVoiceGeneration) return;
+                activeVoiceGeneration = 0;
                 micListening = false;
                 setOrbInactive();
                 clearLiveVoiceRow();
@@ -848,7 +896,8 @@ public final class AssistantActivity extends Activity {
             DialogueEngine.Source source,
             boolean requireWake,
             int eventTurnId) {
-        if (eventTurnId != dialogueState.turnId || !foreground || isFinishing()) return;
+        if (eventTurnId != dialogueState.turnId || !foreground || isFinishing()
+                || (source == DialogueEngine.Source.VOICE && !canAcceptVoiceInput())) return;
         cancelVisualMatch();
         WakeMatcher.MatchResult wake = WakeMatcher.matchLeadingWake(text, dialogueState.wakeName);
         CommandParser.ParsedCommand parsed = CommandParser.parse(wake.matched ? wake.remainder : text);
@@ -886,6 +935,7 @@ public final class AssistantActivity extends Activity {
 
     private void dispatchUtterance(String text, DialogueEngine.Source source, boolean requireWake,
             int eventTurnId, DialogueEngine.VisualPlacement visualPlacement) {
+        if (source == DialogueEngine.Source.VOICE && !canAcceptVoiceInput()) return;
         if (visualPlacement != null) pendingVisualPlacement = true;
         DialogueEngine.Transition tr = DialogueEngine.handleUtterance(
                 dialogueState,
@@ -1187,10 +1237,14 @@ public final class AssistantActivity extends Activity {
         pendingListenAfterTts = listenAfter;
         pendingListenTurnId = turnId;
         stopActiveMicSilently();
+        stopReplyInterruption();
         speakingId = UUID.randomUUID().toString();
+        speakingReply = text;
         ttsSpeaking = true;
+        ttsPlaybackStarted = false;
         ttsManager.speak(text, speakingId);
         playbackTimeout = () -> {
+            stopReplyInterruption();
             Log.i("MementoTts", "error_timeout");
             showVoiceNotice(dialogueState.wakeName + " couldn’t speak. The reply is on screen.");
             ttsManager.stop();
@@ -1216,26 +1270,114 @@ public final class AssistantActivity extends Activity {
     }
 
     private void cancelSpokenReply() {
+        stopReplyInterruption();
+        clearFollowUpTimer();
+        resumeVoiceTurnId = -1;
         cancelVisualMatch();
         clearDeferredReply();
         clearPlaybackTimeout();
         pendingListenTurnId = -1;
         pendingListenAfterTts = false;
         speakingId = null;
+        speakingReply = null;
+        boolean audibleReply = ttsPlaybackStarted;
+        ttsPlaybackStarted = false;
         if (ttsSpeaking) {
             ttsSpeaking = false;
             ttsManager.stop();
-            dialogueState = DialogueEngine.markTtsFinished(dialogueState, System.currentTimeMillis(), 0L);
+            if (audibleReply) {
+                dialogueState = DialogueEngine.markTtsFinished(
+                        dialogueState, System.currentTimeMillis(), DialogueEngine.DEFAULT_TTS_SETTLE_MS);
+            }
         }
     }
 
     private void scheduleFollowUp(int turnId, long delayMs) {
+        scheduleFollowUp(turnId, delayMs, false);
+    }
+
+    private void scheduleFollowUp(int turnId, long delayMs, boolean requestPermission) {
+        clearFollowUpTimer();
         pendingListenTurnId = turnId;
-        mainHandler.postDelayed(() -> {
+        followUpRequestsPermission = requestPermission;
+        followUpTimer = () -> {
+            followUpTimer = null;
             if (pendingListenTurnId == turnId && dialogueState.turnId == turnId) {
-                startListeningTurn();
+                if (requestPermission) requestMicAndListen();
+                else startListeningTurn();
             }
-        }, delayMs);
+        };
+        mainHandler.postDelayed(followUpTimer, delayMs);
+    }
+
+    private boolean canAcceptVoiceInput() {
+        if (!resumed || !foreground || isFinishing() || isDestroyed()) return false;
+        KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+        return keyguard == null || !keyguard.isKeyguardLocked();
+    }
+
+    private void deferVoiceUntilResumed(boolean requestPermission) {
+        if (dialogueState == null || typedOnlyMode || keyboardOpen || closingViaFarewell) return;
+        if (resumeVoiceTurnId != dialogueState.turnId) resumeVoiceRequestsPermission = false;
+        resumeVoiceTurnId = dialogueState.turnId;
+        resumeVoiceRequestsPermission |= requestPermission;
+    }
+
+    private void consumeInitialHandoff() {
+        if (!pendingInitialHandoff || !canAcceptVoiceInput()) return;
+        pendingInitialHandoff = false;
+        handoffUtteranceHandled = true;
+        String utterance = getIntent().getStringExtra(AssistantPrefs.EXTRA_UTTERANCE);
+        voiceCaptureWakeName = dialogueState.wakeName;
+        if (utterance != null && !utterance.trim().isEmpty()) {
+            processUtterance(utterance.trim(), DialogueEngine.Source.VOICE, false);
+        }
+    }
+
+    private void clearFollowUpTimer() {
+        if (followUpTimer == null) return;
+        mainHandler.removeCallbacks(followUpTimer);
+        followUpTimer = null;
+    }
+
+    private boolean canListenForReplyInterruption() {
+        return canAcceptVoiceInput() && !typedOnlyMode && !keyboardOpen && !closingViaFarewell && !awaitingPermission
+                && coverLocationId == null && !AssistantPrefs.isMuted(this)
+                && reviewOverlay != null && reviewOverlay.getVisibility() != View.VISIBLE
+                && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void startReplyInterruption(String utteranceId) {
+        if (!canListenForReplyInterruption() || speakingReply == null) return;
+        long generation = ++replyInterruptGeneration;
+        int turnId = dialogueState.turnId;
+        String wakeName = dialogueState.wakeName;
+        replyInterruptListener.start(wakeName, speakingReply, () -> {
+            if (replyInterruptGeneration != generation || !utteranceId.equals(speakingId)
+                    || dialogueState.turnId != turnId || !wakeName.equals(dialogueState.wakeName)
+                    || !wakeName.equals(AssistantPrefs.getWakeName(this))
+                    || !ttsSpeaking || !canListenForReplyInterruption()) return;
+            Log.i("MementoTts", "reply_interrupted_by_voice");
+            cancelSpokenReply();
+            if (dialogueState.followUp != null || dialogueState.proposal != null) {
+                dialogueState = DialogueEngine.abandon(dialogueState, "Listening for a new command.").state;
+                pendingVisualPlacement = false;
+                if (attachedPhoto != null) {
+                    repository.getPhotoStore().deleteQuietly(attachedPhoto.fileName);
+                    attachedPhoto = null;
+                }
+                renderDialogueState();
+            }
+            dialogueState = DialogueEngine.markTtsFinished(
+                    dialogueState, System.currentTimeMillis(), DialogueEngine.DEFAULT_TTS_SETTLE_MS);
+            setStatusLabel("Ready", UiKit.READY_GREEN);
+            scheduleFollowUp(dialogueState.turnId, DialogueEngine.DEFAULT_TTS_SETTLE_MS);
+        });
+    }
+
+    private void stopReplyInterruption() {
+        ++replyInterruptGeneration;
+        if (replyInterruptListener != null) replyInterruptListener.stop();
     }
 
     private void pauseVoiceForTyping() {
@@ -1413,7 +1555,10 @@ public final class AssistantActivity extends Activity {
         if (nextMuted) {
             boolean shouldContinue = pendingListenAfterTts || deferredReply != null;
             cancelSpokenReply();
-            if (shouldContinue) scheduleFollowUp(dialogueState.turnId, 200L);
+            if (shouldContinue) {
+                long remainingSettle = dialogueState.readyForResponseAt - System.currentTimeMillis();
+                scheduleFollowUp(dialogueState.turnId, Math.max(200L, remainingSettle));
+            }
         }
     }
 
@@ -1530,12 +1675,42 @@ public final class AssistantActivity extends Activity {
 
         if (requestCode == REQ_AUDIO) {
             if (granted) {
-                startListeningTurn();
+                if (resumed) startListeningTurn();
+                else deferVoiceUntilResumed(false);
             } else {
                 setStatusLabel("Mic denied", UiKit.INK_MUTED);
                 showReply("Allow microphone access to speak, or type a command.");
             }
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        consumeInitialHandoff();
+        int turnId = resumeVoiceTurnId;
+        boolean needsPermission = resumeVoiceRequestsPermission;
+        resumeVoiceTurnId = -1;
+        if (dialogueState != null && turnId == dialogueState.turnId && canAcceptVoiceInput()) {
+            long remainingSettle = Math.max(0L,
+                    dialogueState.readyForResponseAt - System.currentTimeMillis());
+            scheduleFollowUp(turnId, remainingSettle, needsPermission);
+        } else {
+            tryInitialVoiceRequest();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        stopReplyInterruption();
+        if (followUpTimer != null) deferVoiceUntilResumed(followUpRequestsPermission);
+        else if (activeVoiceGeneration > 0) deferVoiceUntilResumed(false);
+        clearFollowUpTimer();
+        if (voiceController != null && (activeVoiceGeneration > 0 || micListening)) stopActiveMicSilently();
+        if (matchingPlace) cancelVisualMatch();
+        super.onPause();
     }
 
     @Override
@@ -1611,6 +1786,7 @@ public final class AssistantActivity extends Activity {
         setOrbInactive();
         if (cameraController != null) cameraController.stop();
         if (voiceController != null) voiceController.release();
+        if (replyInterruptListener != null) replyInterruptListener.close();
         if (ttsManager != null) ttsManager.shutdown();
         discardReviewPhoto();
         if (attachedPhoto != null) {

@@ -69,7 +69,7 @@ public final class PrivacyActivity extends Activity {
                 UiKit.body(
                         this,
                         "• The camera opens for an intentional foreground action or unlocked wake. When you teach a place with the camera on, Memento saves a visual fingerprint and discards the viewfinder frame. Photos are saved only when you confirm. Deleting a place removes its fingerprint. JSON exports exclude fingerprints.\n"
-                                + "• Voice uses installed Android on-device English or the bundled Vosk small-en-us-0.15 model in RAM. Audio is never recorded to storage.\n"
+                                + "• Voice uses installed Android on-device English or the bundled Vosk small-en-us-0.15 model in RAM. Audio is never recorded to storage. To let you interrupt a spoken reply, the microphone can listen locally for your assistant name only.\n"
                                 + "• Persistent custom-name listening is strictly opt-in, uses an ordinary Android microphone foreground service with a visible mic indicator and ongoing Pause/Stop notification, never auto-starts on boot, and obeys OS/Samsung screen-off and battery limits.\n"
                                 + "• While locked, Memento shows only a generic wake acknowledgement with no private content and asks Android for normal unlock before opening camera or memories.\n"
                                 + "• Spoken confirmation applies only to Teach and Remember drafts. Deleting items always requires an explicit tap in the app."),
