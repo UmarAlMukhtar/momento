@@ -78,12 +78,12 @@ At 900 px and wider the page is a two-column product composition:
 - small **How it works** anchor and **Privacy** link;
 - headline “Put it down. Find it later.” with the second line in muted off-white;
 - short privacy/local-memory copy and one ember **Open Memento** action to `/app`;
-- a large phone mockup at 18–21.25 rem wide, aspect ratio 390/844 (2.16), thin dark bezel, side buttons, camera island and inset screen;
+- a large original photographic plate of a hand holding a slim phone, cropped to 700 × 1540 and bundled as `public/images/aerium-held-phone.webp`;
 - below-fold “A memory, not a monitor.” explanation only.
 
-The phone screen is a passive, non-interactive instance. It uses the same `EmptyMemoryScene` component as the real app, with `compact` sizing, inert spans instead of links, no IndexedDB read, no iframe and no sensors. The page labels it “Illustrative interface · no personal data”. This shared component is the single source of truth for the scene image, label, instruction, action order and bottom-tab order, so the marketing phone cannot drift from `/app`.
+The phone screen is a passive, non-interactive instance. A 390 × 812 `EmptyMemoryScene` is placed inside the measured screen rectangle of the photograph (`left 23.3%`, `top 12.35%`, `width 53%`, `height 50.25%`) and scaled to the plate. It uses `compact` sizing, inert spans instead of links, no IndexedDB read, no iframe and no sensors. The page labels it “Illustrative interface · no personal data”. This shared component is the single source of truth for the scene image, label, instruction, action order and bottom-tab order, so the marketing phone cannot drift from `/app`.
 
-At 900 px the phone is 288 × 623 and sits beside the text. At 1440 px it is 338 × 732. The device remains inside the first viewport at both sizes, with no horizontal overflow.
+At 900 px the stage is 403 × 620 and the phone plate is 440 px wide. At 1440 px the stage is 647 × 730 and the plate is 560 px wide. The whole composition is rotated 8° clockwise; the screen overlay rotates with it. The stage remains inside the first viewport at both sizes, with no horizontal overflow.
 
 ## Operational app (`/app`)
 
@@ -133,8 +133,8 @@ Focus is a visible 3 px `#F0A06D` outline with 3 px offset. `prefers-reduced-mot
 | 320 × 700 | `/` replaces to `/app`; header brand at 16 px, Search at right, four 44 px tabs, example instruction and primary action above the tab bar, no overflow |
 | 390 × 844 | Same app shell; primary action visible before the tab bar; scene fills the viewport |
 | 768 × 1024 | `/` still replaces to `/app`; wider 24 px gutters; same tabs and max-width canvas |
-| 900 × 800 | Desktop product page; 288 px phone; no bottom bar; **Open Memento** enters `/app` |
-| 1440 × 900 | Desktop product page; 338 px phone; headline and CTA at left; phone fully inside first viewport |
+| 900 × 800 | Desktop product page; 403 × 620 photographic held-phone stage; no bottom bar; **Open Memento** enters `/app` |
+| 1440 × 900 | Desktop product page; 647 × 730 held-phone stage; headline and CTA at left; stage fully inside first viewport |
 
 The mobile redirect is decided before paint by a route-level media-query wrapper, not by a landing component side effect. It uses `history.replace`, so a phone never sees the desktop page flash and cannot create a redirect loop. Direct `/app` and a reload of the replaced `/app` URL both render the same first-run screen.
 
@@ -192,6 +192,18 @@ The JSON export includes covers because they live inside `locations`. Clear-all 
 
 Before this increment, Add a photo was an inline preview inside the Remember card, and Places was a vertical list of rows. After it, Add a photo is an immersive portrait viewfinder and Places is a two-column photo/text contact sheet. The deterministic engine, IndexedDB schema, clean URLs, desktop product page and loopback voice behavior are unchanged. The two approved screens intentionally supersede the earlier no-visual-change constraint for those screens only.
 
-### Android delivery
+### Desktop Aerium-style held phone (newest desktop increment)
 
-The production build is bundled into `android/app/src/main/assets/www` and served from the secure app-local origin `https://appassets.androidplatform.net/app`. The APK has no `INTERNET` permission, app-private WebView storage, camera-only runtime permission and Android Back navigation. See `android/README.md` for build, permission and verification details. The camera stills and Places screenshots in this increment are automated Chromium evidence with a clearly labelled synthetic video source, not a physical phone camera.
+The desktop `/` hero uses an original generated photograph: a warm low-key hand rising from the bottom of a smoked inset stage, holding a slim phone with a matte-black screen. The plate is bundled locally and is not the Aerium artwork; no reference asset ships in the product.
+
+Layering follows the reference's structure rather than its artwork: a smoked panel border, a faint 46 px grid, a radial ember/olive glow, a translucent offset glass plate, the photographic phone and a bottom vignette. The real Memento first-run screen is live HTML inside the measured screen rectangle, so the interface cannot drift from the operational app. `DesktopHeldPhoneHero.tsx`, the plate and the `.desktop-*` rules are desktop-only; the operational `/app` routes and mobile assets are untouched.
+
+Copy, header, nav and the single **Open Memento** action remain outside the stage and usable at 900 and 1440. No forms, dead downloads or new sections were added; the below-fold “A memory, not a monitor.” section and footer remain.
+
+### Android delivery and offline voice
+
+The production build is bundled into `android/app/src/main/assets/www` and served from the secure app-local origin `https://appassets.androidplatform.net/app`. The asset handler normalizes the slash stripped by `WebViewAssetLoader.addPathHandler("/")`, so cold `/app`, nested routes and reloads no longer resolve to a literal `www/app` file. The APK has no `INTERNET` permission, app-private WebView storage and Android Back navigation.
+
+The Android wrapper requests `CAMERA` and `RECORD_AUDIO` only at explicit user actions. Camera shutdown moved to `onStop`, so an Android permission sheet does not fire synthetic `pagehide` and invalidate the pending capture. An open live/review dialog consumes Android Back before history navigation.
+
+Speak uses native on-device English first (`SpeechRecognizer.createOnDeviceSpeechRecognizer`, `en-GB`, `checkRecognitionSupport` on API 33+). Pending, downloadable or missing native English is never downloaded. The fallback is the bundled Vosk small English (US acoustic) model `vosk-model-small-en-us-0.15` with `vosk-android:0.3.75` and `jna:5.18.1`; it is copied once into private app storage. The model is 68 MB uncompressed, Apache-2.0, and no audio is written to disk or sent over a network. The editable transcript still needs Run and confirmation. See `android/README.md` and `THIRD_PARTY_NOTICES.md`.

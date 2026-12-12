@@ -3,6 +3,8 @@
 
     <!-- No INTERNET permission: bundled assets are served through WebViewAssetLoader. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Requested only when Speak is tapped; audio stays inside the on-device recognizer. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 

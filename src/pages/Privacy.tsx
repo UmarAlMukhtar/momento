@@ -223,7 +223,7 @@ export function Privacy() {
             <ShieldIcon className="h-5 w-5" />
           </span>
           <div>
-            <h2 className="font-display text-xl text-ink">Optional voice, processed on this computer</h2>
+            <h2 className="font-display text-xl text-ink">Optional voice, processed on this device</h2>
             <p className="muted mt-2">
               Voice commands are off by default and start only after you tap “Speak a command” in
               the command box. Recording is capped at 15 seconds; there is no always-listening mode
@@ -237,6 +237,14 @@ export function Privacy() {
               not logged or saved by Memento. The runner binds to loopback only, checks the local
               Host and Origin, caps request size and audio duration, and loads a faster-whisper-base
               model from a local directory you provide. It does not download model weights.
+            </p>
+            <p className="muted mt-3">
+              In the Android app, voice never leaves the phone. Speak first uses an installed
+              Android on-device English model when one is available. If that model is missing,
+              pending or not installed, Memento uses its bundled Vosk small English (US acoustic)
+              model instead; it does not download a model or use a cloud recognizer. The APK has no
+              INTERNET permission. Audio is processed in memory and is not recorded or saved by
+              Memento; the editable transcript still needs your separate Run and confirmation.
             </p>
             <p className="muted mt-3">
               The transcript is placed in the ordinary command box as editable text. It is never

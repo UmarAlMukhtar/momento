@@ -4,12 +4,15 @@ import {
   MAX_VOICE_BYTES,
   MAX_VOICE_MS,
   VOICE_UNAVAILABLE_DETAIL,
+  androidVoiceStatus,
   fetchVoiceStatus,
   formatVoiceClock,
+  getAndroidVoiceBridge,
   isLoopbackHostname,
   preferredVoiceMimeType,
   voiceErrorMessage,
   voiceRequestError,
+  type AndroidVoiceEvent,
   type VoiceStatus,
 } from "../lib/voice";
 import { MicrophoneIcon } from "./Icons";
@@ -59,6 +62,12 @@ export function VoiceCommandField({
   const intervalRef = useRef<number | null>(null);
   const statusAbortRef = useRef<AbortController | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const androidBridge = getAndroidVoiceBridge();
+  const androidBridgeRef = useRef(androidBridge);
+  const androidActiveRef = useRef(false);
+  const androidStatusTimerRef = useRef<number | null>(null);
+  const stopRecordingRef = useRef<(reason: "manual" | "timeout" | "cancel" | "device") => void>(() => {});
+  androidBridgeRef.current = androidBridge;
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
@@ -75,6 +84,10 @@ export function VoiceCommandField({
 
   const discardRecording = useCallback(() => {
     clearTimers();
+    if (androidActiveRef.current) {
+      androidActiveRef.current = false;
+      androidBridgeRef.current?.cancelListening();
+    }
     discardRef.current = true;
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") {
@@ -95,11 +108,132 @@ export function VoiceCommandField({
       mountedRef.current = false;
       statusAbortRef.current?.abort();
       fetchAbortRef.current?.abort();
+      if (androidStatusTimerRef.current !== null) window.clearTimeout(androidStatusTimerRef.current);
       discardRecording();
     };
   }, [discardRecording]);
 
+  const handleAndroidVoiceEvent = useCallback(
+    (event: AndroidVoiceEvent) => {
+      if (!mountedRef.current) return;
+      if (event.type === "status") {
+        if (androidStatusTimerRef.current !== null) {
+          window.clearTimeout(androidStatusTimerRef.current);
+          androidStatusTimerRef.current = null;
+        }
+        const next = androidVoiceStatus(event);
+        setStatus(next);
+        setMode(next.state === "ready" ? "ready" : "unavailable");
+        setError(null);
+        setNote(null);
+        return;
+      }
+
+      if (event.type === "requesting") {
+        setMode("requesting");
+        setNote("Waiting for microphone permission…");
+        return;
+      }
+
+      if (event.type === "listening") {
+        clearTimers();
+        androidActiveRef.current = true;
+        startedAtRef.current = Date.now();
+        setElapsed(0);
+        setError(null);
+        setNote(null);
+        setMode("recording");
+        intervalRef.current = window.setInterval(() => {
+          setElapsed(Date.now() - startedAtRef.current);
+        }, 250);
+        timerRef.current = window.setTimeout(() => stopRecordingRef.current("timeout"), MAX_VOICE_MS);
+        return;
+      }
+
+      if (event.type === "speech") {
+        setNote("Hearing your command…");
+        return;
+      }
+
+      if (event.type === "processing") {
+        setMode("transcribing");
+        setNote("Recognizing on this phone…");
+        return;
+      }
+
+      if (event.type === "result") {
+        clearTimers();
+        androidActiveRef.current = false;
+        const text = typeof event.text === "string" ? event.text.trim() : "";
+        if (!text) {
+          setError("No words were recognized. Nothing was saved; please try again or type your command.");
+          setMode("error");
+          setNote(null);
+          return;
+        }
+        onTranscript(text);
+        setMode("ready");
+        setError(null);
+        setNote("Transcript added to the command box. Review or edit it, then press Run.");
+        return;
+      }
+
+      if (event.type === "cancelled") {
+        clearTimers();
+        androidActiveRef.current = false;
+        setMode("ready");
+        setError(null);
+        setNote("Voice stopped. Nothing was saved; typed commands still work.");
+        return;
+      }
+
+      if (event.type === "error") {
+        clearTimers();
+        androidActiveRef.current = false;
+        if (event.state === "missing" || event.state === "unsupported" || event.state === "pending" || event.state === "downloadable" || event.state === "unverified") {
+          setStatus(androidVoiceStatus(event));
+          setMode("unavailable");
+        } else {
+          setMode("error");
+        }
+        setError(
+          typeof event.detail === "string" && event.detail.trim()
+            ? event.detail
+            : "On-device voice failed. Nothing was saved; please type your command.",
+        );
+        setNote(null);
+      }
+    },
+    [clearTimers, onTranscript],
+  );
+
+  useEffect(() => {
+    window.__mementoAndroidVoice = handleAndroidVoiceEvent;
+    return () => {
+      if (window.__mementoAndroidVoice === handleAndroidVoiceEvent) delete window.__mementoAndroidVoice;
+    };
+  }, [handleAndroidVoiceEvent]);
+
   const checkStatus = useCallback(async () => {
+    const bridge = getAndroidVoiceBridge();
+    if (bridge) {
+      setMode("checking");
+      setError(null);
+      setNote(null);
+      if (androidStatusTimerRef.current !== null) window.clearTimeout(androidStatusTimerRef.current);
+      androidStatusTimerRef.current = window.setTimeout(() => {
+        if (!mountedRef.current) return;
+        setStatus({
+          state: "unavailable",
+          detail:
+            "The on-device speech service did not answer. Memento will not use a cloud recognizer; typed commands work normally.",
+        });
+        setMode("unavailable");
+      }, 5000);
+      bridge.checkSupport();
+      return;
+    }
+
     if (!isLoopbackHostname(window.location.hostname)) {
       setStatus({
         state: "unavailable",
@@ -222,6 +356,31 @@ export function VoiceCommandField({
   const stopRecording = useCallback(
     (reason: "manual" | "timeout" | "cancel" | "device") => {
       clearTimers();
+      if (androidActiveRef.current) {
+        const bridge = androidBridgeRef.current;
+        if (reason === "cancel" || reason === "device") {
+          androidActiveRef.current = false;
+          bridge?.cancelListening();
+          setMode("ready");
+          setError(null);
+          setNote(
+            reason === "cancel"
+              ? "Voice stopped. Nothing was saved; typed commands still work."
+              : "The on-device recognizer stopped unexpectedly. Nothing was saved; please try again or type your command.",
+          );
+          return;
+        }
+        setMode("transcribing");
+        setError(null);
+        setNote(
+          reason === "timeout"
+            ? "The 15-second limit was reached. Recognizing on this phone…"
+            : "Recognizing on this phone…",
+        );
+        bridge?.stopListening();
+        return;
+      }
+
       if (reason === "cancel" || reason === "device") discardRef.current = true;
       const recorder = recorderRef.current;
       if (!recorder) {
@@ -248,6 +407,7 @@ export function VoiceCommandField({
     },
     [clearTimers, status.state, stopTracks],
   );
+  stopRecordingRef.current = stopRecording;
 
   async function startRecording() {
     if (disabled || status.state !== "ready") return;
@@ -255,6 +415,13 @@ export function VoiceCommandField({
     setNote(null);
     setElapsed(0);
     setMode("requesting");
+
+    const bridge = androidBridgeRef.current;
+    if (bridge) {
+      androidActiveRef.current = true;
+      bridge.startListening();
+      return;
+    }
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       setError(
@@ -312,9 +479,13 @@ export function VoiceCommandField({
 
   useEffect(() => {
     const stopWhenHidden = () => {
-      if (!streamRef.current) return;
+      if (!streamRef.current && !androidActiveRef.current) return;
       stopRecording("cancel");
-      setNote("Recording stopped when this tab was hidden. Nothing was sent.");
+      setNote(
+        androidBridgeRef.current
+          ? "Voice stopped when the app was hidden. Nothing was saved; typed commands still work."
+          : "Recording stopped when this tab was hidden. Nothing was sent.",
+      );
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") stopWhenHidden();
@@ -336,18 +507,19 @@ export function VoiceCommandField({
         <div>
           <p className="text-sm font-semibold text-ink">Voice command</p>
           <p className="mt-0.5 text-xs leading-relaxed text-ink-faint">
-            Optional and explicitly started. Up to 15 seconds. Audio goes only to this
-            computer’s loopback runner, is transcribed in memory and is discarded.
+            {androidBridge
+              ? "Optional and explicitly started. Up to 15 seconds. Audio stays inside this phone’s installed on-device recognizer; no network is used."
+              : "Optional and explicitly started. Up to 15 seconds. Audio goes only to this computer’s loopback runner, is transcribed in memory and is discarded."}
           </p>
         </div>
         <span className="shrink-0 rounded-full border border-paper-line px-2 py-1 text-[11px] font-medium text-ink-faint">
-          Local only
+          {androidBridge ? "On-device" : "Local only"}
         </span>
       </div>
 
       {mode === "checking" ? (
         <p className="mt-3 text-sm text-ink-muted" role="status">
-          Checking for the local voice runner…
+          {androidBridge ? "Checking this phone’s installed English model…" : "Checking for the local voice runner…"}
         </p>
       ) : null}
 
@@ -363,7 +535,7 @@ export function VoiceCommandField({
       {mode === "unavailable" ? (
         <div className="mt-3" role="status">
           <p className="text-sm leading-relaxed text-ink-soft">{status.detail || VOICE_UNAVAILABLE_DETAIL}</p>
-          <p className="mt-2 text-xs leading-relaxed text-ink-faint">{LOCAL_RUNNER_HINT}</p>
+          {!androidBridge ? <p className="mt-2 text-xs leading-relaxed text-ink-faint">{LOCAL_RUNNER_HINT}</p> : null}
           <button type="button" className="btn-secondary mt-2 min-h-10 text-sm" onClick={() => void checkStatus()}>
             Check again
           </button>
@@ -393,11 +565,12 @@ export function VoiceCommandField({
       {mode === "recording" ? (
         <div className="mt-3" role="status">
           <p className="font-medium text-ink">
-            Recording <span className="tabular-nums">{formatVoiceClock(remaining)}</span> remaining
+            {androidBridge ? "Listening" : "Recording"}{" "}
+            <span className="tabular-nums">{formatVoiceClock(remaining)}</span> remaining
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className="btn-primary min-h-11 text-sm" onClick={() => stopRecording("manual")}>
-              Stop and transcribe
+              {androidBridge ? "Stop and recognize" : "Stop and transcribe"}
             </button>
             <button type="button" className="btn-secondary min-h-11 text-sm" onClick={() => stopRecording("cancel")}>
               Cancel
@@ -408,7 +581,7 @@ export function VoiceCommandField({
 
       {mode === "transcribing" ? (
         <p className="mt-3 text-sm text-ink-muted" role="status">
-          {note || "Transcribing on this computer…"}
+          {note || (androidBridge ? "Recognizing on this phone…" : "Transcribing on this computer…")}
         </p>
       ) : null}
 
@@ -422,7 +595,7 @@ export function VoiceCommandField({
               </button>
             ) : null}
             <button type="button" className="btn-quiet min-h-10 text-sm" onClick={() => void checkStatus()}>
-              Check runner
+              {androidBridge ? "Check voice support" : "Check runner"}
             </button>
           </div>
         </div>

@@ -41,11 +41,13 @@ export function Field({
 export function PageHeader({
   title,
   description,
+  descriptionClassName = "muted mt-3 max-w-xl",
   backTo,
   backLabel = "Back",
 }: {
   title: string;
   description?: ReactNode;
+  descriptionClassName?: string;
   backTo?: string;
   backLabel?: string;
 }) {
@@ -61,7 +63,7 @@ export function PageHeader({
         </Link>
       ) : null}
       <h1 className="display-title">{title}</h1>
-      {description ? <p className="muted mt-3 max-w-xl">{description}</p> : null}
+      {description ? <p className={descriptionClassName}>{description}</p> : null}
     </header>
   );
 }

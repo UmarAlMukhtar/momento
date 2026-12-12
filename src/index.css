@@ -234,6 +234,122 @@
     background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.25'/%3E%3C/svg%3E");
     mix-blend-mode: soft-light;
   }
+
+  .desktop-hero-stage {
+    --plate-width: 560px;
+    --phone-ui-scale: 0.761;
+    position: relative;
+    min-height: 730px;
+    overflow: hidden;
+    border: 1px solid rgba(244, 239, 230, 0.12);
+    border-radius: 2rem;
+    background:
+      radial-gradient(circle at 52% 38%, rgba(212, 116, 67, 0.11), transparent 34%),
+      radial-gradient(circle at 18% 88%, rgba(140, 146, 114, 0.08), transparent 36%),
+      #120f0c;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      inset 0 0 0 0.45rem rgba(255, 255, 255, 0.018),
+      0 2.5rem 7rem rgba(0, 0, 0, 0.5);
+  }
+
+  .desktop-hero-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(244, 239, 230, 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(244, 239, 230, 0.055) 1px, transparent 1px);
+    background-size: 46px 46px;
+    opacity: 0.5;
+    mask-image: linear-gradient(180deg, black, transparent 82%);
+  }
+
+  .desktop-hero-smoke {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(180deg, rgba(18, 15, 12, 0.72), transparent 24%),
+      linear-gradient(90deg, rgba(18, 15, 12, 0.5), transparent 32%, transparent 70%, rgba(18, 15, 12, 0.42)),
+      radial-gradient(circle at 50% 46%, transparent 26%, rgba(18, 15, 12, 0.48) 76%);
+  }
+
+  .desktop-hero-glass {
+    position: absolute;
+    left: 50%;
+    top: 69%;
+    width: calc(var(--plate-width) * 0.8);
+    height: calc(var(--plate-width) * 1.18);
+    transform: translate(-43%, -48%) rotate(-5deg);
+    border: 1px solid rgba(244, 239, 230, 0.1);
+    border-radius: 2.4rem;
+    background: linear-gradient(145deg, rgba(244, 239, 230, 0.055), rgba(244, 239, 230, 0.012));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    backdrop-filter: blur(1.5px);
+  }
+
+  .desktop-phone {
+    position: absolute;
+    left: 50%;
+    top: 69%;
+    width: var(--plate-width);
+    transform: translate(-50%, -50%) rotate(8deg);
+    filter: drop-shadow(0 2.2rem 2.6rem rgba(0, 0, 0, 0.55));
+  }
+
+  .desktop-phone img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .desktop-phone-screen {
+    position: absolute;
+    left: 23.3%;
+    top: 12.35%;
+    width: 53%;
+    height: 50.25%;
+    overflow: hidden;
+    border-radius: 6.5% / 3.3%;
+    background: #171310;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+      inset 0 0 0 2px rgba(0, 0, 0, 0.55);
+  }
+
+  .desktop-phone-ui {
+    width: 390px;
+    height: 812px;
+    transform: scale(var(--phone-ui-scale));
+    transform-origin: top left;
+  }
+
+  .desktop-hero-note {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 1.15rem;
+    z-index: 3;
+    text-align: center;
+    font-size: 0.66rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(244, 239, 230, 0.55);
+  }
+
+  @media (max-width: 1023px) {
+    .desktop-hero-stage {
+      --plate-width: 440px;
+      --phone-ui-scale: 0.598;
+      min-height: 620px;
+    }
+  }
+
+  @media (min-width: 1024px) and (max-width: 1279px) {
+    .desktop-hero-stage {
+      --plate-width: 520px;
+      --phone-ui-scale: 0.7067;
+      min-height: 700px;
+    }
+  }
 }
 
 dialog::backdrop {

@@ -221,18 +221,17 @@ try {
         (await page.getByRole("link", { name: "Privacy", exact: true }).isVisible()),
     );
 
-    const device = page.locator(".device");
+    const device = page.locator(".desktop-hero-stage");
     const deviceBox = await box(device);
-    const ratio = deviceBox ? deviceBox.height / deviceBox.width : 0;
     check(
-      `D-${name}. Large phone mockup is visibly dominant`,
-      Boolean(deviceBox) && deviceBox.width >= 260 && deviceBox.height >= 560,
+      `D-${name}. Photographic held-phone hero is visibly dominant`,
+      Boolean(deviceBox) && deviceBox.width >= 380 && deviceBox.height >= 600,
       deviceBox ? `${Math.round(deviceBox.width)}×${Math.round(deviceBox.height)}` : "missing",
     );
     check(
-      `D-${name}. Phone has plausible slim hardware proportions`,
-      ratio >= 2.05 && ratio <= 2.25,
-      `aspect ratio=${ratio.toFixed(2)}`,
+      `D-${name}. Original phone plate is bundled and rendered`,
+      (await page.locator(".desktop-phone > img").isVisible()) &&
+        (await page.locator(".desktop-phone > img").evaluate((img) => img.naturalWidth)) === 700,
     );
     check(
       `D-${name}. Phone remains inside the first viewport`,
@@ -247,7 +246,7 @@ try {
     );
     check(
       `D-${name}. Mockup contains no interactive controls`,
-      (await page.locator(".device a, .device button, .device input").count()) === 0,
+      (await page.locator(".desktop-hero-stage a, .desktop-hero-stage button, .desktop-hero-stage input").count()) === 0,
     );
     check(
       `D-${name}. Desktop has no bottom tab bar`,

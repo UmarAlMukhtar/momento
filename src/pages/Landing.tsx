@@ -1,12 +1,8 @@
 import { Link } from "react-router-dom";
 import {
   ArrowRightIcon,
-  BoxIcon,
-  HomeIcon,
-  LibraryIcon,
-  SearchIcon,
 } from "../components/Icons";
-import { EmptyMemoryScene } from "../components/EmptyMemoryScene";
+import { DesktopHeldPhoneHero } from "../components/DesktopHeldPhoneHero";
 
 function BrandMark({ className = "h-8 w-8" }: { className?: string }) {
   return (
@@ -21,53 +17,6 @@ function BrandMark({ className = "h-8 w-8" }: { className?: string }) {
       />
       <circle cx="27.2" cy="27.2" r="3.1" fill="#D47443" stroke="#171310" strokeWidth="1.4" />
     </svg>
-  );
-}
-
-function MockAppScreen() {
-  return (
-    <div className="relative flex h-full flex-col overflow-hidden bg-paper text-ink">
-      <div className="device-island" aria-hidden="true" />
-      <div className="flex items-center justify-between px-4 pt-12">
-        <div className="flex items-center gap-2">
-          <BrandMark className="h-6 w-6" />
-          <span className="font-display text-[0.98rem] font-medium tracking-[-0.04em]">Memento</span>
-        </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-[0.62rem] text-ink-soft">
-          <SearchIcon className="h-3 w-3" />
-          Search
-        </span>
-      </div>
-
-      <div className="min-h-0 flex-1 px-3.5 pb-3 pt-4">
-        <EmptyMemoryScene compact />
-      </div>
-
-      <div className="grid grid-cols-4 border-t border-white/10 px-2 pb-3 pt-2">
-        {[
-          ["Home", HomeIcon],
-          ["Teach", BoxIcon],
-          ["Recall", SearchIcon],
-          ["Library", LibraryIcon],
-        ].map(([label, Icon]) => (
-          <span
-            key={label as string}
-            className={`flex flex-col items-center gap-1 text-[0.56rem] ${
-              label === "Home" ? "text-teal-deep" : "text-ink-muted"
-            }`}
-          >
-            <span
-              className={`flex h-6 w-9 items-center justify-center rounded-full ${
-                label === "Home" ? "bg-teal-soft" : ""
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-            </span>
-            {label as string}
-          </span>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -97,7 +46,7 @@ export function Landing() {
       </header>
 
       <main className="relative z-10 mx-auto max-w-[1440px] px-6 lg:px-10">
-        <section className="grid min-h-[calc(100vh-104px)] items-center gap-10 pb-12 pt-6 md:grid-cols-[1fr_0.82fr] md:gap-6 md:pb-14 lg:gap-8">
+        <section className="grid min-h-[calc(100vh-104px)] items-center gap-10 pb-12 pt-6 md:grid-cols-[1fr_0.95fr] md:gap-6 md:pb-14 lg:gap-8">
           <div className="max-w-[38rem]">
             <h1 className="font-display text-[clamp(3rem,6.8vw,6.4rem)] font-medium leading-[0.9] tracking-[-0.075em] text-ink">
               Put it down.
@@ -119,19 +68,7 @@ export function Landing() {
             <p className="mt-5 text-xs text-ink-muted">Stored in this browser · no account</p>
           </div>
 
-          <div className="relative flex justify-center md:justify-end">
-            <div className="pointer-events-none absolute h-[80%] w-[75%] rounded-full bg-[#d47443]/10 blur-3xl" />
-            <div className="relative">
-              <div className="device w-[clamp(18rem,23.5vw,21.25rem)]">
-                <div className="device-screen">
-                  <MockAppScreen />
-                </div>
-              </div>
-              <p className="mt-5 text-center text-[0.66rem] uppercase tracking-[0.16em] text-ink-muted">
-                Illustrative interface · no personal data
-              </p>
-            </div>
-          </div>
+          <DesktopHeldPhoneHero />
         </section>
 
         <section id="how" className="grid gap-10 border-t border-white/10 py-16 lg:grid-cols-[0.7fr_1.3fr] lg:gap-20 lg:py-20">

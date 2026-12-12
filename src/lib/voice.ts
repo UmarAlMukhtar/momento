@@ -12,6 +12,50 @@ export interface VoiceStatus {
 export const VOICE_UNAVAILABLE_DETAIL =
   "The local voice runner is not available here. Typed commands work normally.";
 
+export interface AndroidVoiceBridge {
+  checkSupport: () => void;
+  startListening: () => void;
+  stopListening: () => void;
+  cancelListening: () => void;
+}
+
+export interface AndroidVoiceEvent {
+  type?: unknown;
+  state?: unknown;
+  detail?: unknown;
+  text?: unknown;
+}
+
+export function getAndroidVoiceBridge(
+  target: Pick<Window, "MementoVoice"> | undefined = typeof window === "undefined" ? undefined : window,
+): AndroidVoiceBridge | null {
+  const bridge = target?.MementoVoice;
+  if (
+    !bridge ||
+    typeof bridge.checkSupport !== "function" ||
+    typeof bridge.startListening !== "function" ||
+    typeof bridge.stopListening !== "function" ||
+    typeof bridge.cancelListening !== "function"
+  ) {
+    return null;
+  }
+  return bridge;
+}
+
+/**
+ * The Android shell reports whether an English on-device model is installed,
+ * pending, downloadable or missing. Only an installed model enables Speak;
+ * Memento never downloads one or uses a cloud recognizer.
+ */
+export function androidVoiceStatus(event: AndroidVoiceEvent): VoiceStatus {
+  const detail = typeof event.detail === "string" && event.detail.trim()
+    ? event.detail
+    : VOICE_UNAVAILABLE_DETAIL;
+  return event.state === "ready"
+    ? { state: "ready", detail }
+    : { state: "unavailable", detail };
+}
+
 export function isLoopbackHostname(hostname: string): boolean {
   const host = hostname.toLowerCase();
   return host === "127.0.0.1" || host === "localhost" || host === "[::1]" || host === "::1";

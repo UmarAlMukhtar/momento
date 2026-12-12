@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  androidVoiceStatus,
   fetchVoiceStatus,
   formatVoiceClock,
+  getAndroidVoiceBridge,
   isLoopbackHostname,
   preferredVoiceMimeType,
   voiceRequestError,
@@ -17,6 +19,34 @@ function response(body: unknown, options: { ok?: boolean; status?: number; type?
 }
 
 describe("voice helpers", () => {
+  it("enables Android voice only when an on-device English model is installed", () => {
+    expect(
+      androidVoiceStatus({ state: "ready", detail: "On-device English (en-GB) is installed." }),
+    ).toEqual({ state: "ready", detail: "On-device English (en-GB) is installed." });
+    expect(androidVoiceStatus({ state: "pending", detail: "Pending installation." })).toEqual({
+      state: "unavailable",
+      detail: "Pending installation.",
+    });
+    expect(androidVoiceStatus({ state: "downloadable", detail: "Not installed." }).state).toBe(
+      "unavailable",
+    );
+    expect(androidVoiceStatus({ state: "missing" }).detail).toContain("Typed commands");
+  });
+
+  it("recognizes a complete native voice bridge", () => {
+    const bridge = {
+      checkSupport: () => {},
+      startListening: () => {},
+      stopListening: () => {},
+      cancelListening: () => {},
+    };
+    expect(getAndroidVoiceBridge({ MementoVoice: bridge })).toBe(bridge);
+    expect(
+      getAndroidVoiceBridge({ MementoVoice: { ...bridge, stopListening: undefined } } as never),
+    ).toBeNull();
+    expect(getAndroidVoiceBridge(undefined)).toBeNull();
+  });
+
   it("recognizes only loopback hostnames", () => {
     expect(isLoopbackHostname("127.0.0.1")).toBe(true);
     expect(isLoopbackHostname("localhost")).toBe(true);

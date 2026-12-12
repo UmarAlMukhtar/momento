@@ -45,13 +45,20 @@ export function Library() {
   });
 
   return (
-    <div>
+    <div className={tab === "places" ? "[&>header]:mb-4 sm:[&>header]:mb-7" : undefined}>
       <PageHeader
         title="Memory Library"
         description="Everything Memento knows, stored only in this browser. Search, open an object’s history, correct a mistake or delete a memory."
+        descriptionClassName={
+          tab === "places" ? "muted mt-3 max-w-xl hidden sm:block" : "muted mt-3 max-w-xl"
+        }
       />
 
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        className={`flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between ${
+          tab === "places" ? "mb-4 sm:mb-6" : "mb-6"
+        }`}
+      >
         <div className="relative w-full sm:max-w-md">
           <label htmlFor="library-search" className="sr-only">
             Search memories
@@ -67,14 +74,23 @@ export function Library() {
             type="search"
           />
         </div>
-        <p className="text-sm text-ink-muted" aria-live="polite">
+        <p
+          className={`text-sm text-ink-muted ${tab === "places" ? "hidden sm:block" : ""}`}
+          aria-live="polite"
+        >
           {searching
             ? `${results.objects.length} object${results.objects.length === 1 ? "" : "s"} · ${results.locations.length} place${results.locations.length === 1 ? "" : "s"}`
             : `${data.objects.length} object${data.objects.length === 1 ? "" : "s"} · ${data.locations.length} place${data.locations.length === 1 ? "" : "s"} · ${data.placements.length} placement${data.placements.length === 1 ? "" : "s"}`}
         </p>
       </div>
 
-      <div role="tablist" aria-label="Library sections" className="mb-5 inline-flex rounded-xl border border-paper-line bg-paper-sunken p-1">
+      <div
+        role="tablist"
+        aria-label="Library sections"
+        className={`inline-flex rounded-xl border border-paper-line bg-paper-sunken p-1 ${
+          tab === "places" ? "mb-4 sm:mb-5" : "mb-5"
+        }`}
+      >
         {(
           [
             { id: "objects", label: "Objects", count: data.objects.length },
@@ -249,7 +265,11 @@ export function Library() {
                           {location.name}
                         </p>
                         <p className={`mt-0.5 truncate text-xs ${photo ? "text-white/70" : "text-ink-muted"}`}>{parent}</p>
-                        <p className={`mt-2 text-[0.68rem] ${photo ? "text-white/55" : "text-ink-faint"}`}>
+                        <p
+                          className={`mt-2 hidden text-[0.68rem] sm:block ${
+                            photo ? "text-white/55" : "text-ink-faint"
+                          }`}
+                        >
                           {children > 0 ? `${children} inside · ` : ""}
                           {placementsHere} placement{placementsHere === 1 ? "" : "s"}
                         </p>

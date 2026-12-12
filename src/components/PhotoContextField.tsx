@@ -39,7 +39,9 @@ export function PhotoContextField({
   const streamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const addButtonRef = useRef<HTMLButtonElement | null>(null);
+  const removeButtonRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
   const activeRef = useRef(onActiveChange);
@@ -157,18 +159,57 @@ export function PhotoContextField({
     if (!overlayOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
     closeButtonRef.current?.focus();
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key !== "Tab") return;
+      const activeDialog = dialogRef.current;
+      if (!activeDialog) return;
+      const focusables = Array.from(
+        activeDialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.getClientRects().length > 0);
+      if (focusables.length === 0) {
         event.preventDefault();
-        resetToIdle(null);
+        activeDialog.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (!activeDialog.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+
+    const previousBack = window.__mementoHandleBack;
+    const handleBack = () => {
+      resetToIdle(null);
+      return true;
+    };
+    window.__mementoHandleBack = handleBack;
+
     return () => {
+      if (window.__mementoHandleBack === handleBack) {
+        window.__mementoHandleBack = previousBack;
+      }
+      window.removeEventListener("keydown", onKeyDown, true);
+      if (dialog?.open) dialog.close();
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-      addButtonRef.current?.focus();
+      (addButtonRef.current ?? removeButtonRef.current)?.focus();
     };
   }, [overlayOpen, resetToIdle]);
 
@@ -210,11 +251,15 @@ export function PhotoContextField({
 
   const overlay = overlayOpen
     ? createPortal(
-        <div
-          className="fixed inset-0 z-[100] bg-[#0b0907] text-white"
-          role="dialog"
+        <dialog
+          ref={dialogRef}
+          className="fixed inset-0 z-[100] m-0 h-[100dvh] max-h-none w-full max-w-none overflow-hidden border-0 bg-[#0b0907] p-0 text-white"
           aria-modal="true"
           aria-label={mode === "review" ? "Review photo" : "Camera viewfinder"}
+          onCancel={(event) => {
+            event.preventDefault();
+            resetToIdle(null);
+          }}
         >
           <div className="mx-auto flex h-full w-full max-w-[30rem] flex-col [padding-top:env(safe-area-inset-top)] [padding-bottom:env(safe-area-inset-bottom)]">
             <header className="relative flex min-h-14 items-center justify-between px-4">
@@ -254,9 +299,11 @@ export function PhotoContextField({
                     <span className="absolute left-1/2 top-1/2 h-px w-8 -translate-x-1/2 -translate-y-1/2 bg-white/35" />
                     <span className="absolute left-1/2 top-1/2 h-8 w-px -translate-x-1/2 -translate-y-1/2 bg-white/35" />
                   </div>
-                  <p className="absolute inset-x-5 bottom-4 text-center text-xs leading-relaxed text-white/75 [text-shadow:0_1px_10px_rgba(0,0,0,.9)]">
-                    The still will match this frame. Camera stays on only while this view is open.
-                  </p>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/85 to-transparent px-5 pb-4 pt-12">
+                    <p className="text-center text-xs leading-relaxed text-white [text-shadow:0_1px_10px_rgba(0,0,0,.9)]">
+                      The still will match this frame. Camera stays on only while this view is open.
+                    </p>
+                  </div>
                 </>
               ) : null}
 
@@ -337,7 +384,7 @@ export function PhotoContextField({
               </div>
             ) : null}
           </div>
-        </div>,
+        </dialog>,
         document.body,
       )
     : null;
@@ -352,7 +399,7 @@ export function PhotoContextField({
           <p className="field-hint mt-1">{hint}</p>
         </div>
         {value && mode === "idle" ? (
-          <button type="button" className="btn-quiet min-h-11 text-sm" onClick={removePhoto}>
+          <button ref={removeButtonRef} type="button" className="btn-quiet min-h-11 text-sm" onClick={removePhoto}>
             <TrashIcon className="h-4 w-4" />
             {removeLabel}
           </button>
