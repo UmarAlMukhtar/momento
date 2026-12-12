@@ -204,15 +204,93 @@ public class DialogueEngineTest {
         assertEquals(MemoryModels.RecallStatus.FOUND, recallTr.state.recallResult.status);
         assertEquals("Study Table", recallTr.state.recallResult.locationPath);
         assertEquals("pl-keys-1", recallTr.state.recallResult.placement.id);
-        assertTrue(recallTr.state.message.contains("2026-12-12T10:03:00Z"));
-        assertTrue(recallTr.state.message.contains("recorded via command"));
-        assertTrue(recallTr.state.message.toLowerCase().contains("may have been moved"));
-        assertTrue(recallTr.state.message.toLowerCase().contains("does not verify"));
-        assertTrue(recallTr.effect.speakText.toLowerCase().contains("may have been moved"));
+        assertEquals("2026-12-12T10:03:00Z", recallTr.state.recallResult.placement.recordedAt);
+        assertEquals("command", recallTr.state.recallResult.placement.provenance);
+        assertEquals("You last left your keys on the study table.", recallTr.state.message);
+        assertEquals(recallTr.state.message, recallTr.effect.speakText);
         // Zero repeat entries created across cycles!
         assertEquals(1, locs.size());
         assertEquals(1, objs.size());
         assertEquals(1, pls.size());
+    }
+
+    @Test
+    public void voiceKissPlacementRequiresConfirmationAndFreshPlace() {
+        MemoryModels.MemorySnapshot data = uniquePlaceSnapshot();
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", "loc-study", 500L, true);
+        for (String input : Arrays.asList("kiss here", "my kiss are here", "I left my kiss here")) {
+            DialogueEngine.Transition prompt = DialogueEngine.handleUtterance(
+                    state, data, input, DialogueEngine.Source.VOICE, false, false,
+                    state.turnId, 1_000L, false, "Nova");
+            assertEquals("Did you mean keys here?", prompt.effect.speakText);
+            assertNull(prompt.effect.proposal);
+            for (String answer : Arrays.asList("yes", "keys")) {
+                DialogueEngine.Transition saved = DialogueEngine.handleUtterance(
+                        prompt.state, data, answer, DialogueEngine.Source.VOICE, false, false,
+                        prompt.state.turnId, 2_000L, false, "Nova");
+                assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, saved.effect.kind);
+                assertEquals("Keys", saved.effect.proposal.objectName);
+                assertEquals("loc-study", saved.effect.proposal.locationId);
+            }
+            for (String answer : Arrays.asList("no", "don't know")) {
+                DialogueEngine.Transition declined = DialogueEngine.handleUtterance(
+                        prompt.state, data, answer, DialogueEngine.Source.VOICE, false, false,
+                        prompt.state.turnId, 2_000L, false, "Nova");
+                assertNull(declined.state.followUp);
+                assertNull(declined.effect.proposal);
+            }
+            DialogueEngine.Transition expired = DialogueEngine.handleUtterance(
+                    prompt.state, data, "yes", DialogueEngine.Source.VOICE, false, false,
+                    prompt.state.turnId, AssistantPrefs.ACTIVE_PLACE_TTL_MS + 501L, false, "Nova");
+            assertEquals(DialogueEngine.FollowUpKind.CLARIFY_LOCATION, expired.state.followUp.kind);
+            assertNull(expired.effect.proposal);
+        }
+
+        DialogueEngine.Transition typed = DialogueEngine.handleUtterance(
+                state, data, "kiss here", DialogueEngine.Source.TYPED, false, false,
+                state.turnId, 1_000L, false, "Nova");
+        assertEquals(DialogueEngine.EffectKind.COMMIT_REMEMBER, typed.effect.kind);
+        assertEquals("Kiss", typed.effect.proposal.objectName);
+    }
+
+    @Test
+    public void voiceKissRecallUsesUniqueSavedKeysOnlyWithoutLiteralItem() {
+        MemoryModels.MemorySnapshot data = sampleSnapshot();
+        DialogueEngine.State state = DialogueEngine.createInitialState("Nova", null, 0L, true);
+        DialogueEngine.Transition keys = DialogueEngine.handleUtterance(
+                state, data, "where are my kiss", DialogueEngine.Source.VOICE, false, false,
+                state.turnId, 1_000L, false, "Nova");
+        assertEquals("Keys", keys.state.recallResult.object.name);
+        assertEquals("You last left your keys on the study table in the bedroom.", keys.effect.speakText);
+
+        List<MemoryModels.ObjectRecord> items = new ArrayList<>(data.objects);
+        items.add(new MemoryModels.ObjectRecord(
+                "obj-kiss", "Kiss", Collections.emptyList(), "2026-10-02T08:00:00Z", "2026-10-02T08:00:00Z"));
+        MemoryModels.MemorySnapshot withLiteral = new MemoryModels.MemorySnapshot(data.locations, items, data.placements);
+        DialogueEngine.Transition literal = DialogueEngine.handleUtterance(
+                state, withLiteral, "where are my kiss", DialogueEngine.Source.VOICE, false, false,
+                state.turnId, 1_000L, false, "Nova");
+        assertEquals(DialogueEngine.FollowUpKind.CLARIFY_RECALL_OBJECT, literal.state.followUp.kind);
+        assertEquals(2, literal.state.followUp.options.size());
+        DialogueEngine.Transition chosen = DialogueEngine.handleUtterance(
+                literal.state, withLiteral, "Kiss", DialogueEngine.Source.VOICE, false, false,
+                literal.state.turnId, 2_000L, false, "Nova");
+        assertEquals("Kiss", chosen.state.recallResult.object.name);
+        assertEquals("I don’t have a saved spot for your kiss yet.", chosen.effect.speakText);
+
+        DialogueEngine.Transition typed = DialogueEngine.handleUtterance(
+                state, withLiteral, "where is kiss", DialogueEngine.Source.TYPED, false, false,
+                state.turnId, 1_000L, false, "Nova");
+        assertEquals("Kiss", typed.state.recallResult.object.name);
+
+        items.set(1, new MemoryModels.ObjectRecord(
+                "obj-kiss", "Kiss Perfume", Collections.singletonList("Kiss"),
+                "2026-10-02T08:00:00Z", "2026-10-02T08:00:00Z"));
+        MemoryModels.MemorySnapshot withAlias = new MemoryModels.MemorySnapshot(data.locations, items, data.placements);
+        DialogueEngine.Transition alias = DialogueEngine.handleUtterance(
+                state, withAlias, "where is kiss", DialogueEngine.Source.VOICE, false, false,
+                state.turnId, 1_000L, false, "Nova");
+        assertEquals(2, alias.state.followUp.options.size());
     }
 
     @Test

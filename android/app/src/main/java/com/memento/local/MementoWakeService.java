@@ -22,6 +22,7 @@ import android.os.IBinder;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -60,6 +61,7 @@ public final class MementoWakeService extends Service {
     public static final String ACTION_USER_RESUME = "com.memento.local.wake.USER_RESUME";
     public static final String ACTION_STOP = "com.memento.local.wake.STOP";
     public static final String ACTION_PAUSE_FOR_FOREGROUND = "com.memento.local.wake.PAUSE_FG";
+    private static final String ACTION_RESUME_PENDING_HANDOFF = "com.memento.local.wake.RESUME_PENDING_HANDOFF";
     public static final String ACTION_RESUME_AFTER_FOREGROUND = "com.memento.local.wake.RESUME_FG";
     public static final String ACTION_PAUSE_FOR_TTS = "com.memento.local.wake.PAUSE_TTS";
     public static final String ACTION_RESUME_AFTER_TTS = "com.memento.local.wake.RESUME_TTS";
@@ -87,6 +89,7 @@ public final class MementoWakeService extends Service {
     private static volatile boolean userPaused;
     private static volatile boolean foregroundPaused;
     private static volatile boolean ttsPaused;
+    private static volatile boolean handoffNotificationPending;
 
     private volatile boolean workerStopRequested;
     private volatile String wakeName = WakeMatcher.DEFAULT_WAKE_NAME;
@@ -119,7 +122,29 @@ public final class MementoWakeService extends Service {
         }
     }
 
+    static void resumePendingHandoffIfVisible(Context context) {
+        if (!serviceRunning || !handoffNotificationPending) return;
+        Intent resume = new Intent(context, MementoWakeService.class);
+        resume.setAction(ACTION_RESUME_PENDING_HANDOFF);
+        try {
+            context.startService(resume);
+        } catch (IllegalStateException ignored) {
+            // The home activity may have moved to the background.
+        }
+    }
+
+    private boolean isPendingHandoffStillPosted() {
+        if (!handoffNotificationPending) return false;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null) return false;
+        for (StatusBarNotification notification : manager.getActiveNotifications()) {
+            if (notification.getId() == HANDOFF_NOTIFICATION_ID) return true;
+        }
+        return false;
+    }
+
     private void cancelHandoffNotification() {
+        handoffNotificationPending = false;
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(HANDOFF_NOTIFICATION_ID);
     }
@@ -200,6 +225,15 @@ public final class MementoWakeService extends Service {
                 updateForegroundNotification();
             }
             return START_NOT_STICKY;
+        }
+
+        if (ACTION_RESUME_PENDING_HANDOFF.equals(action)) {
+            KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+            if (!serviceRunning || userPaused || !foregroundPaused
+                    || !AssistantPrefs.isPersistentWakeOptedIn(this)
+                    || (keyguard != null && keyguard.isKeyguardLocked())
+                    || !isPendingHandoffStillPosted()) return START_NOT_STICKY;
+            action = ACTION_RESUME_AFTER_FOREGROUND;
         }
 
         if (ACTION_RESUME_AFTER_FOREGROUND.equals(action)) {
@@ -689,6 +723,7 @@ public final class MementoWakeService extends Service {
                 .setDeleteIntent(resumeOnDismiss);
         try {
             nm.notify(HANDOFF_NOTIFICATION_ID, builder.build());
+            handoffNotificationPending = true;
             return true;
         } catch (SecurityException ignored) {
             return false;

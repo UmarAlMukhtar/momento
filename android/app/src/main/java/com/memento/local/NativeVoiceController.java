@@ -95,11 +95,16 @@ public final class NativeVoiceController {
         void onPartial(int generation, String partial);
         void onProcessing(int generation, String detail);
         void onResult(int generation, String text, TurnTiming timing);
+        default void onResultWithSuggestion(int generation, String topText, String suggestion, TurnTiming timing) {
+            onResult(generation, topText, timing);
+        }
         void onError(int generation, String code, String detail);
         void onCancelled(int generation, String detail);
     }
 
-    private static final String SPEECH_LANGUAGE = "en-GB";
+    private static final List<String> RECOGNITION_HINTS = Arrays.asList(
+            "keys here", "my keys are here", "I left my keys here", "where are my keys",
+            "study table", "this is my study table", "bedroom", "wallet", "glasses", "goodbye");
     private static final long SPEECH_TIMEOUT_MS = ForegroundEndpointTracker.FALLBACK_CAP_MS;
     private static final int SAMPLE_RATE = 16_000;
     private static final int FRAME_MS = 100;
@@ -113,6 +118,7 @@ public final class NativeVoiceController {
     private final VoiceSessionGate gate = new VoiceSessionGate();
 
     private String preferredEngine = ENGINE_VOSK;
+    private String installedEnglish;
     private ReadinessState readinessState = ReadinessState.CHECKING;
     private String readinessDetail = "Checking installed offline English voice…";
 
@@ -201,24 +207,28 @@ public final class NativeVoiceController {
         }
 
         try {
-            probe.checkRecognitionSupport(buildSpeechIntent(), appContext.getMainExecutor(), new RecognitionSupportCallback() {
+            Intent supportIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+            probe.checkRecognitionSupport(supportIntent, appContext.getMainExecutor(), new RecognitionSupportCallback() {
                 @Override
                 public void onSupportResult(RecognitionSupport support) {
                     probe.destroy();
-                    String installed = firstEnglish(support.getInstalledOnDeviceLanguages());
+                    String installed = preferredEnglish(support.getInstalledOnDeviceLanguages());
                     if (installed != null) {
+                        installedEnglish = installed;
                         preferredEngine = ENGINE_NATIVE;
                         readinessState = ReadinessState.READY_NATIVE;
                         readinessDetail = "Native on-device English (" + installed + ") installed. Audio stays offline.";
                         callback.onReadiness(readinessState, readinessDetail);
                         return;
                     }
-                    String pending = firstEnglish(support.getPendingOnDeviceLanguages());
+                    String pending = preferredEnglish(support.getPendingOnDeviceLanguages());
                     if (pending != null) {
                         fallbackToVosk("Native English (" + pending + ") is pending; Memento will not download it.", callback);
                         return;
                     }
-                    String supported = firstEnglish(support.getSupportedOnDeviceLanguages());
+                    String supported = preferredEnglish(support.getSupportedOnDeviceLanguages());
                     if (supported != null) {
                         fallbackToVosk("Native English (" + supported + ") is not installed; Memento will not download it.", callback);
                         return;
@@ -422,7 +432,7 @@ public final class NativeVoiceController {
                     dispatchTerminalError(owner, generation, "no-match",
                             "No words were recognized. Try again or type instead.");
                 } else {
-                    dispatchTerminalResult(owner, generation, text, timing);
+                    dispatchTerminalResult(owner, generation, text, timing, editableSuggestion(results));
                 }
             }
 
@@ -669,10 +679,19 @@ public final class NativeVoiceController {
     }
 
     private void dispatchTerminalResult(String owner, int generation, String text, TurnTiming timing) {
+        dispatchTerminalResult(owner, generation, text, timing, "");
+    }
+
+    private void dispatchTerminalResult(String owner, int generation, String text, TurnTiming timing, String suggestion) {
         if (!gate.acceptEvent(owner, generation, true)) return;
-        SessionListener l = activeListener;
+        SessionListener listener = activeListener;
         activeListener = null;
-        if (l != null) l.onResult(generation, text, timing);
+        if (listener == null) return;
+        if (suggestion.isEmpty()) {
+            listener.onResult(generation, text, timing);
+        } else {
+            listener.onResultWithSuggestion(generation, text, suggestion, timing);
+        }
     }
 
     private void dispatchTerminalError(String owner, int generation, String code, String detail) {
@@ -751,29 +770,76 @@ public final class NativeVoiceController {
         }
     }
 
-    private static Intent buildSpeechIntent() {
+    private Intent buildSpeechIntent() {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, SPEECH_LANGUAGE);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, SPEECH_LANGUAGE);
+        String english = installedEnglish;
+        if (english == null) english = preferredEnglish(null);
+        if (english != null) intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, english);
         intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,
+                    new ArrayList<>(RECOGNITION_HINTS));
+        }
         return intent;
     }
 
-    private static String firstEnglish(List<String> languages) {
-        if (languages == null) return null;
-        String fallback = null;
-        for (String lang : languages) {
-            if (lang == null) continue;
-            String tag = lang.replace('_', '-').toLowerCase(Locale.ROOT);
-            if (tag.equals("en") || tag.startsWith("en-")) {
-                if (tag.startsWith("en-gb")) return lang;
-                if (fallback == null) fallback = lang;
+    private String preferredEnglish(List<String> available) {
+        android.os.LocaleList preferences = android.content.res.Resources
+                .getSystem().getConfiguration().getLocales();
+        for (int index = 0; index < preferences.size(); index++) {
+            Locale preferred = preferences.get(index);
+            if (!"en".equals(preferred.getLanguage())) continue;
+            String tag = preferred.toLanguageTag();
+            if (available == null) return tag;
+            for (String candidate : available) {
+                if (candidate != null && tag.equalsIgnoreCase(candidate.replace('_', '-'))) {
+                    return candidate.replace('_', '-');
+                }
             }
         }
-        return fallback;
+        if (available == null) return null;
+        for (String candidate : available) {
+            if (candidate == null) continue;
+            String tag = candidate.replace('_', '-');
+            if ("en".equals(Locale.forLanguageTag(tag).getLanguage())) return tag;
+        }
+        return null;
+    }
+
+    private static String editableSuggestion(Bundle bundle) {
+        return bundle == null ? "" :
+                chooseEditableSuggestion(bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION));
+    }
+
+    static String chooseEditableSuggestion(List<String> hypotheses) {
+        if (hypotheses == null || hypotheses.isEmpty() || hypotheses.get(0) == null) return "";
+        String best = hypotheses.get(0);
+        String normalized = normalizeHypothesis(best);
+        switch (normalized) {
+            case "kiss here":
+            case "my kiss are here":
+            case "my kiss is here":
+            case "i left my kiss here":
+            case "i put my kiss here":
+                break;
+            default:
+                return "";
+        }
+
+        String expected = normalized.replace("kiss", "keys");
+        for (int index = 1; index < hypotheses.size(); index++) {
+            String candidate = hypotheses.get(index);
+            if (expected.equals(normalizeHypothesis(candidate))) return candidate;
+        }
+        return "";
+    }
+
+    private static String normalizeHypothesis(String text) {
+        return text == null ? "" : text.trim().toLowerCase(Locale.ROOT)
+                .replaceFirst("[.!?]+$", "").replaceAll("\\s+", " ").trim();
     }
 
     private static String firstResult(Bundle bundle) {

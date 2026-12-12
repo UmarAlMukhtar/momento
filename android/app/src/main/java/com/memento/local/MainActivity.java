@@ -53,20 +53,20 @@ public final class MainActivity extends Activity {
 
     static boolean tryOpenForegroundWake(Bundle sessionArgs) {
         MainActivity activity = activeInstance.get();
-        if (activity == null || !activity.resumed || !activity.hasWindowFocus()
-                || activity.isFinishing() || activity.isDestroyed()
-                || !AssistantPrefs.isOnboardingComplete(activity)) return false;
-
-        PowerManager power = activity.getSystemService(PowerManager.class);
-        KeyguardManager keyguard = activity.getSystemService(KeyguardManager.class);
-        if (power == null || !power.isInteractive() || keyguard == null || keyguard.isKeyguardLocked()) {
-            return false;
-        }
+        if (activity == null || !activity.canOpenForegroundWake()) return false;
         Intent launch = new Intent(activity, AssistantActivity.class);
         if (sessionArgs != null) launch.putExtras(sessionArgs);
         launch.putExtra(AssistantPrefs.EXTRA_MODE, "assistant");
         activity.startActivity(launch);
         return true;
+    }
+
+    private boolean canOpenForegroundWake() {
+        if (!resumed || !hasWindowFocus() || isFinishing() || isDestroyed()
+                || !AssistantPrefs.isOnboardingComplete(this)) return false;
+        PowerManager power = getSystemService(PowerManager.class);
+        KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+        return power != null && power.isInteractive() && keyguard != null && !keyguard.isKeyguardLocked();
     }
 
     public static void notifyAssistantStatusChanged() {
@@ -109,6 +109,14 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         resumed = false;
         super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && canOpenForegroundWake()) {
+            MementoWakeService.resumePendingHandoffIfVisible(this);
+        }
     }
 
     @Override
@@ -529,6 +537,12 @@ public final class MainActivity extends Activity {
     }
 
     private void launchAssistantRoleChooser() {
+        try {
+            startActivityForResult(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), ASSISTANT_ROLE_REQUEST);
+            return;
+        } catch (RuntimeException unavailable) {
+            // Some devices do not expose the voice input settings screen.
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             RoleManager rm = getSystemService(RoleManager.class);
             if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
@@ -537,16 +551,11 @@ public final class MainActivity extends Activity {
                     startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT), ASSISTANT_ROLE_REQUEST);
                     return;
                 } catch (RuntimeException ignored) {
-                    // Fall through to voice input settings.
+                    // The device exposes neither route.
                 }
             }
         }
-        try {
-            //noinspection deprecation
-            startActivityForResult(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), ASSISTANT_ROLE_REQUEST);
-        } catch (RuntimeException unavailable) {
-            Toast.makeText(this, "Android Assistant settings are unavailable on this device.", Toast.LENGTH_SHORT).show();
-        }
+        Toast.makeText(this, "Android Assistant settings are unavailable on this device.", Toast.LENGTH_SHORT).show();
     }
 
     private void requestStartPersistentWake() {

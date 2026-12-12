@@ -57,7 +57,8 @@ public final class DialogueEngine {
     }
 
     public enum FollowUpKind {
-        CLARIFY_LOCATION, CLARIFY_PARENT, CLARIFY_RECALL_OBJECT, CLARIFY_PLACEMENT_ITEM
+        CLARIFY_LOCATION, CLARIFY_PARENT, CLARIFY_RECALL_OBJECT, CLARIFY_PLACEMENT_ITEM,
+        CONFIRM_KEYS_PLACEMENT
     }
 
     public enum EffectKind {
@@ -645,6 +646,23 @@ public final class DialogueEngine {
         }
 
         CommandParser.ParsedCommand parsed = CommandParser.parse(commandText);
+        if (source == Source.VOICE && TextNorm.normalize(parsed.objectPhrase).equals("kiss")) {
+            if (parsed.kind == CommandParser.IntentKind.REMEMBER && parsed.deicticHere
+                    && ("here".equals(parsed.locationPhrase) || "right here".equals(parsed.locationPhrase))) {
+                return askPlacementItem(bumped, data, emittedAt, true);
+            }
+            if (parsed.kind == CommandParser.IntentKind.RECALL) {
+                List<MemoryModels.ObjectRecord> literal = objectsNamedOrAliased(data, "kiss");
+                List<MemoryModels.ObjectRecord> keys = objectsNamed(data, "keys");
+                List<MemoryModels.ObjectRecord> candidates = new ArrayList<>(literal);
+                for (MemoryModels.ObjectRecord key : keys) {
+                    if (data.latestPlacement(key.id) != null && !candidates.contains(key)) candidates.add(key);
+                }
+                if (!candidates.isEmpty()) {
+                    return handleRecallMatches(bumped, data, parsed.objectPhrase, candidates);
+                }
+            }
+        }
         if (parsed.kind == CommandParser.IntentKind.TEACH) {
             return handleTeachCommand(bumped, data, parsed);
         }
@@ -723,10 +741,21 @@ public final class DialogueEngine {
             MemoryModels.MemorySnapshot data,
             CommandParser.ParsedCommand cmd,
             long nowEpochMs) {
+        return handleRememberCommand(state, data, cmd, nowEpochMs, false);
+    }
+
+    private static Transition handleRememberCommand(
+            State state,
+            MemoryModels.MemorySnapshot data,
+            CommandParser.ParsedCommand cmd,
+            long nowEpochMs,
+            boolean exactNameOnly) {
         if (cmd.objectPhrase == null) {
-            return askPlacementItem(state, data, nowEpochMs);
+            return askPlacementItem(state, data, nowEpochMs, false);
         }
-        List<MemoryModels.ObjectRecord> objMatches = findMatchingObjects(data, cmd.objectPhrase);
+        List<MemoryModels.ObjectRecord> objMatches = exactNameOnly
+                ? objectsNamed(data, TextNorm.normalize(cmd.objectPhrase))
+                : findMatchingObjects(data, cmd.objectPhrase);
         String existingObjId = objMatches.size() == 1 ? objMatches.get(0).id : null;
         String displayObjName = objMatches.size() == 1 ? objMatches.get(0).name : cmd.objectPhrase;
 
@@ -782,13 +811,16 @@ public final class DialogueEngine {
                 question);
     }
 
-    private static Transition askPlacementItem(State state, MemoryModels.MemorySnapshot data, long nowEpochMs) {
+    private static Transition askPlacementItem(
+            State state, MemoryModels.MemorySnapshot data, long nowEpochMs, boolean confirmKeys) {
         boolean placeKnown = isActivePlaceValid(state, data, nowEpochMs);
-        String question = placeKnown ? "Which item did you put here?"
-                : "Choose an active place, then say which item you put there.";
-        if (!placeKnown) return abandon(state, question);
+        if (!placeKnown && !confirmKeys) {
+            return abandon(state, "Choose an active place, then say which item you put there.");
+        }
+        String question = confirmKeys ? "Did you mean keys here?" : "Which item did you put here?";
         int nextTurn = state.turnId + 1;
-        FollowUp followUp = new FollowUp(FollowUpKind.CLARIFY_PLACEMENT_ITEM, question,
+        FollowUpKind kind = confirmKeys ? FollowUpKind.CONFIRM_KEYS_PLACEMENT : FollowUpKind.CLARIFY_PLACEMENT_ITEM;
+        FollowUp followUp = new FollowUp(kind, question,
                 Collections.emptyList(), null, null, null, null, false);
         State next = new State(Phase.FOLLOWUP, state.wakeName, state.activePlaceId,
                 state.activePlaceConfirmedAtMs, nextTurn, 0L, state.turnsUsed,
@@ -839,13 +871,17 @@ public final class DialogueEngine {
             State state,
             MemoryModels.MemorySnapshot data,
             CommandParser.ParsedCommand cmd) {
-        List<MemoryModels.ObjectRecord> matches = findMatchingObjects(data, cmd.objectPhrase);
+        return handleRecallMatches(state, data, cmd.objectPhrase, findMatchingObjects(data, cmd.objectPhrase));
+    }
+
+    private static Transition handleRecallMatches(
+            State state, MemoryModels.MemorySnapshot data, String item, List<MemoryModels.ObjectRecord> matches) {
         if (matches.isEmpty()) {
             int nextTurn = state.turnId + 1;
             MemoryModels.RecallResult res = new MemoryModels.RecallResult(
                     MemoryModels.RecallStatus.UNKNOWN,
-                    null, null, null, null, null, cmd.objectPhrase, 0);
-            String msg = "I have no confirmed memory for \"" + cmd.objectPhrase + "\".";
+                    null, null, null, null, null, item, 0);
+            String msg = "I don’t have a saved spot for your " + recallLabel(item) + " yet.";
             boolean canRearm = state.rearmAfterConversation && state.turnsUsed < MAX_TURNS_PER_SESSION;
             State next = new State(
                     Phase.ANSWERED, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
@@ -864,7 +900,9 @@ public final class DialogueEngine {
             String hint = latest == null ? obj.name : obj.name + " (" + data.locationPath(latest.locationId) + ")";
             options.add(new Option(obj.id, obj.name, hint));
         }
-        String question = "More than one saved item matches \"" + cmd.objectPhrase + "\". Which one did you mean?";
+        String question = matches.size() == 2
+                ? "Did you mean " + recallLabel(matches.get(0).name) + " or " + recallLabel(matches.get(1).name) + "?"
+                : "Which saved item did you mean?";
         int nextTurn = state.turnId + 1;
         FollowUp fu = new FollowUp(
                 FollowUpKind.CLARIFY_RECALL_OBJECT,
@@ -894,7 +932,7 @@ public final class DialogueEngine {
             MemoryModels.RecallResult res = new MemoryModels.RecallResult(
                     MemoryModels.RecallStatus.UNKNOWN,
                     obj, null, null, null, null, obj.name, 0);
-            String msg = obj.name + " is in your library, but no confirmed placement is saved.";
+            String msg = "I don’t have a saved spot for your " + recallLabel(obj.name) + " yet.";
             State next = new State(
                     Phase.ANSWERED, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
                     nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
@@ -909,17 +947,41 @@ public final class DialogueEngine {
                 MemoryModels.RecallStatus.FOUND,
                 obj, latest, loc, path, null, obj.name, history.size());
 
-        String sourceLabel = "form".equals(latest.provenance) ? "saved via form" : "recorded via command";
-        String msg = obj.name + " was last confirmed at " + path + " (" + sourceLabel + ", "
-                + latest.recordedAt + "). It may have been moved — Memento does not verify live.";
-        String spoken = obj.name + " was last confirmed at " + path.replace(" → ", " in ")
-                + ". That is your latest saved record; it may have been moved.";
+        String msg = "You last left your " + recallLabel(obj.name) + " " + recallPlace(loc, path) + ".";
 
         State next = new State(
                 Phase.ANSWERED, state.wakeName, state.activePlaceId, state.activePlaceConfirmedAtMs,
                 nextTurn, 0L, state.turnsUsed, state.rearmAfterConversation,
-                state.lastUtterance, msg, spoken, null, null, res, null, canRearm);
-        return new Transition(next, Effect.speak(spoken, canRearm, nextTurn));
+                state.lastUtterance, msg, msg, null, null, res, null, canRearm);
+        return new Transition(next, Effect.speak(msg, canRearm, nextTurn));
+    }
+
+    private static String recallPlace(MemoryModels.LocationRecord location, String path) {
+        if (location == null) return "at " + recallLabel(path);
+        String preposition = location.kind == MemoryModels.LocationKind.FURNITURE ? "on"
+                : location.kind == MemoryModels.LocationKind.LANDMARK ? "at" : "in";
+        String[] parts = path.split(" → ");
+        String place = preposition + " " + recallPlaceLabel(parts[parts.length - 1]);
+        for (int index = parts.length - 2; index >= 0; index--) {
+            place += " in " + recallPlaceLabel(parts[index]);
+        }
+        return place;
+    }
+
+    private static String recallPlaceLabel(String name) {
+        String label = recallLabel(name);
+        return label.equals(label.toLowerCase(Locale.ROOT))
+                && !label.matches("^(?:the|my|our|a|an) .+")
+                ? "the " + label : label;
+    }
+
+    private static String recallLabel(String name) {
+        String value = TextNorm.cleanName(name);
+        // Teach and remember title-case ordinary input. Keep explicitly mixed-case,
+        // uppercase and possessive names intact when putting them into a sentence.
+        if (value.matches(".*['’]s(?: |$).*")) return value;
+        if (value.isEmpty() || !value.equals(TextNorm.capitalize(value.toLowerCase(Locale.ROOT)))) return value;
+        return value.toLowerCase(Locale.ROOT);
     }
 
     private static Transition resolveFollowUp(
@@ -929,6 +991,15 @@ public final class DialogueEngine {
             long nowEpochMs) {
         FollowUp fu = state.followUp;
         String cleanAnswer = TextNorm.cleanName(answer);
+
+        if (fu.kind == FollowUpKind.CONFIRM_KEYS_PLACEMENT) {
+            if (isYesConfirmation(cleanAnswer)
+                    || "keys".equals(TextNorm.normalize(CommandParser.placementItemAnswer(cleanAnswer)))) {
+                return handleRememberCommand(state, data,
+                        CommandParser.ParsedCommand.remember("Keys", "here", true, false), nowEpochMs, true);
+            }
+            return abandon(state, "No item was saved.");
+        }
 
         if (fu.kind == FollowUpKind.CLARIFY_PLACEMENT_ITEM) {
             String item = CommandParser.placementItemAnswer(cleanAnswer);
@@ -1074,6 +1145,26 @@ public final class DialogueEngine {
         return fuzzy;
     }
 
+    private static List<MemoryModels.ObjectRecord> objectsNamed(MemoryModels.MemorySnapshot data, String normalizedName) {
+        List<MemoryModels.ObjectRecord> result = new ArrayList<>();
+        for (MemoryModels.ObjectRecord object : data.objects) {
+            if (TextNorm.normalize(object.name).equals(normalizedName)) result.add(object);
+        }
+        return result;
+    }
+
+    private static List<MemoryModels.ObjectRecord> objectsNamedOrAliased(
+            MemoryModels.MemorySnapshot data, String normalizedName) {
+        List<MemoryModels.ObjectRecord> result = new ArrayList<>();
+        for (MemoryModels.ObjectRecord object : data.objects) {
+            if (TextNorm.normalize(object.name).equals(normalizedName)
+                    || object.aliases.stream().anyMatch(alias -> TextNorm.normalize(alias).equals(normalizedName))) {
+                result.add(object);
+            }
+        }
+        return result;
+    }
+
     public static List<MemoryModels.ObjectRecord> findMatchingObjects(
             MemoryModels.MemorySnapshot data,
             String phrase) {
@@ -1148,7 +1239,9 @@ public final class DialogueEngine {
         for (Option opt : options) {
             MemoryModels.ObjectRecord obj = data.findObject(opt.id);
             if (obj == null) continue;
-            if (TextNorm.normalize(opt.label).equals(norm) || TextNorm.normalize(opt.fullPath).contains(norm)) {
+            if (TextNorm.normalize(opt.label).equals(norm)
+                    || obj.aliases.stream().anyMatch(alias -> TextNorm.normalize(alias).equals(norm))
+                    || TextNorm.normalize(opt.fullPath).contains(norm)) {
                 hits.add(obj);
             }
         }

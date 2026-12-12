@@ -2,12 +2,15 @@ package com.memento.local;
 
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioAttributes;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
+import android.util.Log;
 
 import com.memento.local.dialogue.DialogueEngine;
 
@@ -27,38 +30,49 @@ public final class OfflineTtsManager {
         void onTtsReadyChanged(boolean ready, String detail);
         void onTtsStart(String utteranceId);
         void onTtsDone(String utteranceId);
+        default void onTtsError(String utteranceId) {
+            onTtsDone(utteranceId);
+        }
     }
 
     private static volatile boolean anyTtsSpeaking;
-    private static volatile long suppressWakeUntilEpochMs;
+    private static volatile long suppressWakeUntilElapsedMs;
+    // Playback and settle transitions run on the main thread across all managers.
+    private static final Handler WAKE_HANDLER = new Handler(Looper.getMainLooper());
+    private static Object activePlaybackOwner;
+    private static Runnable pendingWakeResume;
 
     private final Context appContext;
+    private final Object playbackOwner = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Listener listener;
     private TextToSpeech tts;
     private boolean ready;
+    private boolean initializing = true;
     private volatile boolean speaking;
     private String detail = "Checking installed offline speech synthesis…";
     private String activeUtteranceId = "";
 
-    private final Runnable resumeWakeAfterSettle = () -> notifyWakeService(MementoWakeService.ACTION_RESUME_AFTER_TTS);
-
     public static boolean isTtsEchoSuppressed() {
-        return anyTtsSpeaking || System.currentTimeMillis() < suppressWakeUntilEpochMs;
+        return anyTtsSpeaking || SystemClock.elapsedRealtime() < suppressWakeUntilElapsedMs;
     }
 
     public OfflineTtsManager(Context context, Listener listener) {
         this.appContext = context.getApplicationContext();
         this.listener = listener;
         try {
-            this.tts = new TextToSpeech(this.appContext, this::onInit);
+            this.tts = new TextToSpeech(this.appContext, status -> mainHandler.post(() -> onInit(status)));
         } catch (RuntimeException unavailable) {
+            this.initializing = false;
             this.ready = false;
             this.detail = "Offline text-to-speech could not be initialized. Visual prompts remain active.";
+            notifyReady();
         }
     }
 
     private void onInit(int status) {
+        if (!initializing) return;
+        initializing = false;
         if (status != TextToSpeech.SUCCESS || tts == null) {
             ready = false;
             detail = "No offline text-to-speech engine is available. Visual prompts remain active.";
@@ -66,18 +80,23 @@ public final class OfflineTtsManager {
             return;
         }
 
-        Voice offlineVoice = findOfflineEnglishVoice();
-        ready = offlineVoice != null && tts.setVoice(offlineVoice) == TextToSpeech.SUCCESS;
+        Voice offlineVoice = selectOfflineEnglishVoice();
+        ready = offlineVoice != null;
         detail = ready
                 ? "Offline voice (" + offlineVoice.getLocale().toLanguageTag() + ") ready."
                 : "Install an offline English voice in Android settings to hear replies.";
 
         if (ready) {
+            tts.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override
                 public void onStart(String utteranceId) {
                     mainHandler.post(() -> {
                         if (utteranceId != null && utteranceId.equals(activeUtteranceId)) {
+                            Log.i("MementoTts", "started");
                             listener.onTtsStart(utteranceId);
                         }
                     });
@@ -85,48 +104,60 @@ public final class OfflineTtsManager {
 
                 @Override
                 public void onDone(String utteranceId) {
-                    finishUtterance(utteranceId);
+                    finishUtterance(utteranceId, false);
                 }
 
                 @Override
                 public void onError(String utteranceId) {
-                    finishUtterance(utteranceId);
+                    finishUtterance(utteranceId, true);
                 }
 
                 @Override
                 public void onStop(String utteranceId, boolean interrupted) {
-                    finishUtterance(utteranceId);
+                    finishUtterance(utteranceId, true);
                 }
             });
         }
         notifyReady();
     }
 
-    private void finishUtterance(String utteranceId) {
+    private void finishUtterance(String utteranceId, boolean failed) {
         mainHandler.post(() -> {
             if (utteranceId == null || !utteranceId.equals(activeUtteranceId)) return;
             speaking = false;
             activeUtteranceId = "";
             markGlobalTtsEnd();
-            listener.onTtsDone(utteranceId);
+            Log.i("MementoTts", failed ? "error" : "done");
+            if (failed) listener.onTtsError(utteranceId);
+            else listener.onTtsDone(utteranceId);
         });
     }
 
     private void markGlobalTtsStart() {
-        mainHandler.removeCallbacks(resumeWakeAfterSettle);
+        if (pendingWakeResume != null) {
+            WAKE_HANDLER.removeCallbacks(pendingWakeResume);
+            pendingWakeResume = null;
+        }
+        activePlaybackOwner = playbackOwner;
         anyTtsSpeaking = true;
-        suppressWakeUntilEpochMs = System.currentTimeMillis() + 60_000L;
-        notifyWakeService(MementoWakeService.ACTION_PAUSE_FOR_TTS);
+        suppressWakeUntilElapsedMs = SystemClock.elapsedRealtime() + 60_000L;
+        notifyWakeService(appContext, MementoWakeService.ACTION_PAUSE_FOR_TTS);
     }
 
     private void markGlobalTtsEnd() {
+        if (activePlaybackOwner != playbackOwner) return;
+        activePlaybackOwner = null;
         anyTtsSpeaking = false;
-        suppressWakeUntilEpochMs = System.currentTimeMillis() + DialogueEngine.DEFAULT_TTS_SETTLE_MS;
-        mainHandler.removeCallbacks(resumeWakeAfterSettle);
-        mainHandler.postDelayed(resumeWakeAfterSettle, DialogueEngine.DEFAULT_TTS_SETTLE_MS);
+        suppressWakeUntilElapsedMs = SystemClock.elapsedRealtime() + DialogueEngine.DEFAULT_TTS_SETTLE_MS;
+        Context context = appContext;
+        pendingWakeResume = () -> {
+            pendingWakeResume = null;
+            notifyWakeService(context, MementoWakeService.ACTION_RESUME_AFTER_TTS);
+        };
+        WAKE_HANDLER.postDelayed(pendingWakeResume, DialogueEngine.DEFAULT_TTS_SETTLE_MS);
     }
 
-    private void notifyWakeService(String action) {
+    private static void notifyWakeService(Context appContext, String action) {
         if (!MementoWakeService.isServiceRunning()) return;
         Intent intent = new Intent(appContext, MementoWakeService.class);
         intent.setAction(action);
@@ -137,35 +168,40 @@ public final class OfflineTtsManager {
         }
     }
 
-    private Voice findOfflineEnglishVoice() {
-        if (tts == null) return null;
+    private Voice selectOfflineEnglishVoice() {
         Set<Voice> voices;
         try {
             voices = tts.getVoices();
         } catch (RuntimeException ignored) {
             return null;
         }
-        if (voices == null || voices.isEmpty()) return null;
+        if (voices == null) return null;
 
-        Voice fallback = null;
-        for (Voice voice : voices) {
-            if (voice == null || voice.getLocale() == null) continue;
-            if (voice.isNetworkConnectionRequired()) continue;
-            Set<String> features = voice.getFeatures();
-            if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
-                continue;
-            }
-            String lang = voice.getLocale().toLanguageTag().toLowerCase(Locale.ROOT);
-            if (lang.equals("en") || lang.startsWith("en-")) {
-                if (lang.startsWith("en-gb")) return voice;
-                if (fallback == null) fallback = voice;
+        for (boolean preferBritish : new boolean[]{true, false}) {
+            for (Voice voice : voices) {
+                if (voice == null || voice.getLocale() == null || voice.isNetworkConnectionRequired()) continue;
+                String lang = voice.getLocale().toLanguageTag().toLowerCase(Locale.ROOT);
+                if (!(lang.equals("en") || lang.startsWith("en-"))
+                        || preferBritish != lang.startsWith("en-gb")) continue;
+                Set<String> features = voice.getFeatures();
+                if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                try {
+                    if (tts.setVoice(voice) == TextToSpeech.SUCCESS) return voice;
+                } catch (RuntimeException ignored) {
+                    // The engine can reject individual installed voices.
+                }
             }
         }
-        return fallback;
+        return null;
     }
 
     private void notifyReady() {
+        Log.i("MementoTts", ready ? "ready" : "unavailable");
         mainHandler.post(() -> listener.onTtsReadyChanged(ready, detail));
+    }
+
+    public boolean isInitializing() {
+        return initializing;
     }
 
     public boolean isReady() {
@@ -183,7 +219,7 @@ public final class OfflineTtsManager {
     public void speak(String text, String utteranceId) {
         String id = utteranceId == null ? "" : utteranceId;
         if (!ready || tts == null || text == null || text.trim().isEmpty()) {
-            mainHandler.post(() -> listener.onTtsDone(id));
+            mainHandler.post(() -> listener.onTtsError(id));
             return;
         }
         Bundle params = new Bundle();
@@ -191,12 +227,18 @@ public final class OfflineTtsManager {
         markGlobalTtsStart();
         speaking = true;
         activeUtteranceId = id;
-        int result = tts.speak(text.trim(), TextToSpeech.QUEUE_FLUSH, params, id);
+        int result;
+        try {
+            result = tts.speak(text.trim(), TextToSpeech.QUEUE_FLUSH, params, id);
+        } catch (RuntimeException unavailable) {
+            result = TextToSpeech.ERROR;
+        }
         if (result != TextToSpeech.SUCCESS) {
             speaking = false;
             activeUtteranceId = "";
             markGlobalTtsEnd();
-            mainHandler.post(() -> listener.onTtsDone(id));
+            Log.i("MementoTts", "error");
+            mainHandler.post(() -> listener.onTtsError(id));
         }
     }
 
@@ -212,7 +254,7 @@ public final class OfflineTtsManager {
                 // Already stopped.
             }
         }
-        if (wasSpeaking || anyTtsSpeaking) {
+        if (wasSpeaking) {
             markGlobalTtsEnd();
         }
         if (!prevId.isEmpty()) {
@@ -221,7 +263,7 @@ public final class OfflineTtsManager {
     }
 
     public void shutdown() {
-        mainHandler.removeCallbacks(resumeWakeAfterSettle);
+        initializing = false;
         stop();
         if (tts != null) {
             try {
