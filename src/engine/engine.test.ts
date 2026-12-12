@@ -297,3 +297,40 @@ describe("MemoryEngine — corrections and object editing", () => {
     expect(await engine.snapshot()).toEqual({ locations: [], objects: [], placements: [] });
   });
 });
+
+describe("MemoryEngine — optional place cover", () => {
+  const photo = (marker: string) => ({
+    dataUrl: `data:image/jpeg;base64,${marker.repeat(256)}`,
+    mimeType: "image/jpeg" as const,
+    width: 320,
+    height: 240,
+    bytes: 192,
+    capturedAt: "2026-12-12T08:45:00.000Z",
+  });
+
+  it("stores a cover only on explicit save, replaces it, and removes it", async () => {
+    const engine = createEngine();
+    const place = await engine.teachLocation({ name: "Bedroom", kind: "room", parentId: null });
+    expect(place.cover).toBeUndefined();
+
+    const withCover = await engine.setLocationCover(place.id, photo("A"));
+    expect(withCover.cover?.photo.bytes).toBe(192);
+    expect(withCover.cover?.confirmedAt).toBe("2026-12-12T08:00:01.000Z");
+
+    const replaced = await engine.setLocationCover(place.id, photo("B"));
+    expect(replaced.cover?.photo.dataUrl).not.toContain("AAAA");
+    expect(replaced.cover?.photo.dataUrl).toContain("BBBB");
+
+    const removed = await engine.removeLocationCover(place.id);
+    expect(removed.cover).toBeUndefined();
+    expect(JSON.stringify(await engine.snapshot())).not.toContain("data:image");
+  });
+
+  it("releases the cover when its place is deleted", async () => {
+    const engine = createEngine();
+    const place = await engine.teachLocation({ name: "Kitchen", kind: "room", parentId: null });
+    await engine.setLocationCover(place.id, photo("C"));
+    await engine.deleteLocation(place.id);
+    expect(JSON.stringify(await engine.snapshot())).not.toContain("data:image");
+  });
+});

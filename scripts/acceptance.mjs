@@ -545,6 +545,9 @@ try {
   );
 
   // Navigation must stop the stream without a full page reload.
+  // Presentation change: the immersive viewfinder is modal, so close it explicitly
+  // before using the normal Home navigation. Track stopping is still asserted.
+  await cameraPage.getByRole("button", { name: "Close camera" }).click();
   await cameraPage.getByRole("link", { name: "Home", exact: true }).first().click();
   await cameraPage.waitForURL(`${BASE}/app`);
   record(
@@ -578,7 +581,7 @@ try {
   await waitForLivePreview();
   await cameraPage.getByRole("button", { name: "Take photo" }).click();
   await cameraPage.locator('img[alt^="Photo to review"]').waitFor();
-  await cameraPage.getByRole("button", { name: "Cancel", exact: true }).click();
+  await cameraPage.getByRole("button", { name: "Cancel and keep text only" }).click();
   record(
     "C6. Cancel/retake leaves no retained image",
     (await cameraPage.locator('img[alt^="User-confirmed photo of this spot"]').count()) === 0 &&

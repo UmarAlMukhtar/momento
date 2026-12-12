@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.memento.local'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.memento.local'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        debug {
+            // Demo/debug build is signed with the standard local debug keystore.
+            // No production signing key is committed.
+            debuggable true
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig false
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
+
+// Optional refresh after `npm run build` at the repository root:
+//   ./gradlew syncWebAssets assembleDebug
+// The committed assets/www copy is the reproducible build input, so a clean
+// checkout does not need Node or dist/ to compile the APK.
+tasks.register('syncWebAssets', Sync) {
+    from rootProject.file('../dist')
+    into layout.projectDirectory.dir('src/main/assets/www')
+}

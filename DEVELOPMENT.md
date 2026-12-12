@@ -138,6 +138,35 @@ The hosted Vite dev server and clean compiled Vite preview were both restarted a
 
 All regression suites were rerun after the direction change: **54/54** main browser checks, **15/15** voice checks, **81/81** responsive checks, **70/70** Vitest checks in 8 files, **10/10** Python decoder/endpoint checks and the production audit. The production audit used the Python loopback server serving `dist/` on port 8080 and recorded only same-origin GETs, no request bodies, no WebSockets, no external scripts/styles/fonts and clean URLs. The only marker-bearing document GETs remained the two documented legacy URLs that necessarily reach the host before JavaScript runs.
 
+## Android APK and approved mobile screens
+
+The Android wrapper in `android/` compiles to an installable debug APK. It bundles the identical production `dist/` tree in `app/src/main/assets/www`, serves it from `https://appassets.androidplatform.net/app` through `WebViewAssetLoader`, and falls back to the bundled `index.html` for nested `/app` routes. The manifest has only the `CAMERA` runtime permission, no `INTERNET` permission, `allowBackup=false`, app-private WebView storage, disabled debugging/file/content access, and no cleartext traffic. The activity starts directly at `/app`.
+
+`WebChromeClient.onPermissionRequest` grants only an exact app-local HTTPS origin requesting only `RESOURCE_VIDEO_CAPTURE`. It requests the Android `CAMERA` permission at that moment and denies audio, mixed resources, other origins and denial. `onPause` dispatches `pagehide` before pausing the WebView so live tracks stop; `onBackPressed` goes back when the WebView can, otherwise finishes. `/api/voice/*` returns 404, so Android voice is explicitly unavailable and typed commands remain usable.
+
+The runtime has no `/dev/kvm`, no emulator package and no attached ADB device. The APK was built and statically verified with `apksigner` and `aapt`, but **no real-device or emulator install, runtime permission dialog, IndexedDB round-trip or Android Back test was possible**. The README and Android README state that limit rather than implying device coverage.
+
+The approved mobile screens are implemented:
+
+- `PhotoContextField` is a full-screen portal with requesting/live/review modes, a centred “Frame the spot” title, subtle guides, 44 px Close/Text only/Cancel controls, one ember shutter, Retake/Use/Cancel review actions and safe-area padding. It centre-crops the still to the displayed video aspect. It stops tracks on capture, cancel, Escape, page hide, visibility change, track end and unmount, and ignores late permission results after cancellation.
+- Library > Places is a two-column staggered contact sheet. Each tile shows an explicit place cover first, otherwise the newest surviving confirmed placement photo at that **exact** place, otherwise a named text-first tile. It never borrows a child place's photo, never uses stock/placeholder imagery and never fabricates a date. Tiles show the real confirmed date and open the existing location detail; search, history and deletion still use the real engine.
+- A place can set its own optional cover from the existing Place detail. **Use this photo** creates a page-memory draft; **Save cover** is the explicit persistence action. **Discard selected cover** drops the draft. **Remove cover** asks for confirmation and releases the image. The gallery then falls back to an exact-place placement photo. Covers live inside `locations`, so JSON export includes them and place deletion/clear-all remove them. Existing places without covers remain valid.
+
+`src/pages/Library.tsx` was the only screen rewritten for this increment; `src/components/PhotoContextField.tsx`, `src/lib/photo.ts`, `src/engine/locations.ts`, `src/engine/types.ts`, `src/engine/engine.ts`, `src/state/MemoryProvider.tsx`, `src/storage/indexedDb.ts`, `src/pages/LocationDetail.tsx` and the privacy copy carry the supporting data and lifecycle changes. The desktop product page, deterministic parser, clean-URL boundary and loopback voice path were not redesigned.
+
+Final regression totals after this increment:
+
+| Suite | Result |
+| --- | --- |
+| Main browser acceptance | 54 / 54 |
+| Mobile design acceptance | 19 / 19 |
+| Voice acceptance | 15 / 15 |
+| Responsive acceptance | 81 / 81 |
+| Vitest | 79 / 79 in 9 files |
+| Python decoder/endpoint | 10 / 10 |
+
+The mobile design run used Chromium's synthetic fake video source and Memento's own original keys artwork as the fixture. The two 390 px screenshots are explicitly captioned **simulated camera input** and **test data**; they are not physical-sensor evidence. The APK signature, package, entry activity, permissions and bundled assets were verified statically only.
+
 ## Limitations
 
 - **Single browser only.** There is no sync, account or server backup. Memories do not transfer between browsers or devices.

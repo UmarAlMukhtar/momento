@@ -81,3 +81,26 @@ describe("IndexedDbRepository", () => {
     });
   });
 });
+
+describe("place cover persistence", () => {
+  it("round-trips a confirmed cover and clears it with all data", async () => {
+    const engine = new MemoryEngine(new IndexedDbRepository());
+    const place = await engine.teachLocation({ name: "ReadingNook", kind: "room", parentId: null });
+    await engine.setLocationCover(place.id, {
+      dataUrl: `data:image/jpeg;base64,${"C".repeat(256)}`,
+      mimeType: "image/jpeg",
+      width: 320,
+      height: 240,
+      bytes: 192,
+      capturedAt: "2026-12-12T09:00:00.000Z",
+    });
+
+    const reloaded = new MemoryEngine(new IndexedDbRepository());
+    const snapshot = await reloaded.snapshot();
+    expect(snapshot.locations[0].cover?.photo.bytes).toBe(192);
+    expect(snapshot.locations[0].cover?.confirmedAt).toBeTruthy();
+
+    await reloaded.clearAll();
+    expect(JSON.stringify(await new IndexedDbRepository().read())).not.toContain("data:image");
+  });
+});

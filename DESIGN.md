@@ -143,3 +143,55 @@ The mobile redirect is decided before paint by a route-level media-query wrapper
 The IndexedDB schema is unchanged: one `memory` record with key `all`. Navigation keeps typed payloads in transient router state, not URLs. Clean routes are `/app/recall`, `/app/remember`, `/app/library/object` and `/app/library/location`. Legacy `/recall?q=…`, `/remember?objectName=…` and `/library/objects/:id` URLs are replaced at boot and on navigation without reading or echoing their contents. A legacy document request still reaches the host before JavaScript runs; the Privacy Centre documents that limitation.
 
 There are no accounts, cloud services, external fonts, runtime remote images, analytics, background capture, AI vision or always-listening modes. The only optional network calls are same-origin loopback voice status/transcription requests on `127.0.0.1`.
+
+## Mobile camera and Places gallery (newest approved direction)
+
+The CARO three-screen board was viewed before this increment. Memento does not ship or reproduce its artwork. The shared qualities are structural: a quiet portrait live view, restrained corner guides, a dark thumb bar with one obvious shutter, and a staggered two-column archive rather than a dashboard.
+
+### Add a photo
+
+The optional camera is now a fixed, full-screen portal over the form rather than an inline card. It keeps the operational form underneath but locks body scroll and moves focus to a visible Close button.
+
+| State | What the user sees | What is stored |
+| --- | --- | --- |
+| Closed | An optional camera row and **Add a photo** | Nothing |
+| Requesting | Dark screen, “Waiting for camera permission…” and **Cancel camera** | Nothing |
+| Live | Portrait preview, centred “Frame the spot”, subtle corner and centre guides, dark bar with **Text only**, **Cancel camera** and one ember shutter | Nothing |
+| Review | The captured still, “Review photo”, **Retake**, **Use this photo**, **Cancel and keep text only** | A page-memory draft only |
+| Confirmed placement | The normal review dialog shows the chosen still | A bounded JPEG inside the confirmed placement |
+
+The still is centre-cropped to the displayed video aspect before downscaling, so the saved photo matches the live frame rather than silently showing extra scene. The overlay stops tracks on capture, Close, Text only, Escape, page hide, visibility change, track end and unmount. Late permission results are ignored after cancellation. The web and Android wrappers use the same overlay.
+
+At 390 × 844 the preview is full-height within a 30 rem maximum column, with safe-area top/bottom padding, 44 px controls and a 72 px shutter target. The header stays dark and sparse; no feature cards, telemetry or fake detection are added.
+
+### Library > Places
+
+Places is a compact masonry contact sheet using CSS `columns-2` at phone widths and a slightly larger gap from 640 px. Each tile is a real place, not an album.
+
+Image priority is deliberately narrow:
+
+1. the place's own explicitly confirmed **Place cover**;
+2. otherwise, the newest surviving confirmed placement photo at that **exact** place;
+3. otherwise, a named text-first tile.
+
+A child place's photo is never borrowed for its parent. There is no stock image, placeholder, generated memory or fabricated date. Image tiles show the real confirmed date and place name over a strong bottom scrim; cover tiles add “Place cover ·”. Text-only tiles use the raised charcoal surface, a faint olive radial light, a layers icon, the place name, parent path and counts. Tiles open the existing location detail; search, history, relocation and deletion continue through the real engine.
+
+### Optional place cover
+
+A place can now have its own real cover without inventing an object placement. The existing Place detail has a **Place cover** section:
+
+- **Add a cover photo** or **Replace cover photo** opens the same immersive camera/review;
+- **Use this photo** only creates a page-memory draft;
+- **Save cover** is the explicit confirm that writes `cover.photo` and `cover.confirmedAt` into the location record;
+- **Discard selected cover** drops the draft; cancel, retake, Back, background or navigation store nothing and release the camera;
+- **Remove cover** asks for confirmation, releases the image and lets the gallery fall back to an exact-place placement photo.
+
+The JSON export includes covers because they live inside `locations`. Clear-all and place deletion remove them. Existing places without a cover remain valid and render as placement-photo or text-first tiles.
+
+### Before / after
+
+Before this increment, Add a photo was an inline preview inside the Remember card, and Places was a vertical list of rows. After it, Add a photo is an immersive portrait viewfinder and Places is a two-column photo/text contact sheet. The deterministic engine, IndexedDB schema, clean URLs, desktop product page and loopback voice behavior are unchanged. The two approved screens intentionally supersede the earlier no-visual-change constraint for those screens only.
+
+### Android delivery
+
+The production build is bundled into `android/app/src/main/assets/www` and served from the secure app-local origin `https://appassets.androidplatform.net/app`. The APK has no `INTERNET` permission, app-private WebView storage, camera-only runtime permission and Android Back navigation. See `android/README.md` for build, permission and verification details. The camera stills and Places screenshots in this increment are automated Chromium evidence with a clearly labelled synthetic video source, not a physical phone camera.

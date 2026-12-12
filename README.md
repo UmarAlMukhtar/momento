@@ -24,7 +24,7 @@ The command box can also accept an explicitly started voice recording of up to 1
 
 ## Privacy
 
-Memento has no remote backend, account or cloud database; all memories and photos live in this browser’s IndexedDB. There is no telemetry, analytics or external AI. The camera is optional and stays off until you deliberately tap **Add a photo**; it is used for one still only, never continuously, and the bounded JPEG is stored inside the confirmed placement. Voice is optional and starts only after you tap **Speak a command**. Its short WebM/Opus recording goes only to an optional same-origin loopback runner on this computer, which decodes it in memory and transcribes it with faster-whisper from a local model directory. There is no cloud speech, Web Speech fallback, always-listening mode or audio/transcript storage. Photos and audio are never uploaded to a remote service.
+Memento has no remote backend, account or cloud database; all memories, placement photos and optional place covers live in this browser’s IndexedDB. There is no telemetry, analytics or external AI. The camera is optional and stays off until you deliberately tap **Add a photo** or **Add a cover photo**; it is used for one still only, never continuously, and the bounded JPEG is stored inside the confirmed placement or place cover. Voice is optional and starts only after you tap **Speak a command**. Its short WebM/Opus recording goes only to an optional same-origin loopback runner on this computer, which decodes it in memory and transcribes it with faster-whisper from a local model directory. There is no cloud speech, Web Speech fallback, always-listening mode or audio/transcript storage. Photos and audio are never uploaded to a remote service.
 
 Two limits are stated plainly in the app: browser-local storage is **not encrypted by Memento**, and clearing browser data can erase every memory. The Privacy Centre offers a JSON download for your own records. (Importing a backup is not implemented in Phase 1.)
 
@@ -51,6 +51,7 @@ npm run typecheck # TypeScript project check
 npm run build     # production build into dist/
 npm run preview   # serve the production build on port 3000
 npm run test:responsive # 320/390/tablet/900/desktop layouts, focus, motion and camera presentation
+npm run test:mobile     # 390px viewfinder + Places contact sheet + place cover lifecycle
 ```
 
 For a production build without Vite or Python, `node serve.mjs` serves `dist/`
@@ -78,7 +79,19 @@ npx vite preview --host 127.0.0.1 --port 4173 &
 CHROME_PATH=/usr/bin/chromium BASE_URL=http://127.0.0.1:4173 npm run test:e2e
 ```
 
-`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The Caro-direction runs passed 54 of 54 main acceptance checks, 15 of 15 voice checks and 81 of 81 responsive checks against fresh browser profiles, 70 Vitest checks in 8 files, 10 Python decoder/endpoint checks and the production audit; see [DEVELOPMENT.md](DEVELOPMENT.md) for the exact final totals and the real-versus-synthetic evidence distinction.
+`CHROME_PATH` is optional; the script defaults to `/usr/bin/chromium`. Screenshots are written to `screenshots/`. The final runs passed 54 of 54 main acceptance checks, 19 of 19 mobile design checks, 15 of 15 voice checks and 81 of 81 responsive checks against fresh browser profiles, 79 Vitest checks in 9 files, and 10 Python decoder/endpoint checks; see [DEVELOPMENT.md](DEVELOPMENT.md) for the exact totals and the real-versus-synthetic evidence distinction.
+
+## Android APK
+
+The installable debug/demo APK and complete Gradle source are in [`android/`](android/README.md). The wrapper bundles this exact production build in `android/app/src/main/assets/www`, launches `/app` at all widths from the secure app-local origin `https://appassets.androidplatform.net`, keeps IndexedDB in private per-install storage, requests camera permission only after an explicit Add photo/cover tap, and has no `INTERNET` permission. Android voice is explicitly unavailable and typed commands remain usable.
+
+```bash
+cd android
+JAVA_HOME=/path/to/jdk-17 ANDROID_HOME=/path/to/android-sdk ./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+This sandbox has no KVM, emulator package or attached ADB device, so the APK was compiled and statically verified but not installed on a physical phone or emulator. That limitation is reported explicitly in the Android README.
 
 ## Project structure
 
@@ -88,7 +101,8 @@ src/storage/    Repository interface, in-memory test double, IndexedDB implement
 src/state/      React context that loads data and exposes engine actions
 src/components/ Reusable accessible UI (shared EmptyMemoryScene, dialogs, fields, location picker, photo context, recall answer)
 src/pages/      Landing product page plus Home, Teach, Remember, Recall, Library, object/location detail, Command, Privacy
-scripts/        Browser acceptance tests (main, voice and responsive)
+scripts/        Browser acceptance tests (main, mobile design, voice and responsive)
+android/        Complete Gradle WebView wrapper, bundled assets and build instructions
 tests/          Python decoder and loopback endpoint tests
 local_voice_server.py  Static app + bounded local transcription endpoint
 serve.mjs       Dependency-free static fallback server (camera only, no voice)

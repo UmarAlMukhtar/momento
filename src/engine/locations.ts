@@ -66,6 +66,34 @@ export function locationPath(locations: Location[], id: string): string {
   return names.length ? names.join(PATH_SEPARATOR) : "Unknown place";
 }
 
+export function parentPath(locations: Location[], id: string): string {
+  const location = locations.find((entry) => entry.id === id);
+  return location?.parentId ? locationPath(locations, location.parentId) : "Top level";
+}
+
+/**
+ * The newest surviving confirmed photo at this exact place. Child places and
+ * other locations are deliberately excluded so a tile never borrows context.
+ */
+export function latestPhotoAtPlace(data: MemoryData, locationId: string) {
+  const objects = new Map(data.objects.map((object) => [object.id, object]));
+  return (
+    data.placements
+      .map((placement, index) => ({ placement, index }))
+      .filter(
+        ({ placement }) =>
+          placement.locationId === locationId &&
+          Boolean(placement.photo) &&
+          objects.has(placement.objectId),
+      )
+      .sort((a, b) => {
+        const diff =
+          new Date(b.placement.recordedAt).getTime() - new Date(a.placement.recordedAt).getTime();
+        return diff !== 0 ? diff : b.index - a.index;
+      })[0] ?? null
+  );
+}
+
 export function descendantIds(locations: Location[], id: string): string[] {
   const result: string[] = [];
   const queue = [id];

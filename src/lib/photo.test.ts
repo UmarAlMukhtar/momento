@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PHOTO_MAX_BYTES, PHOTO_MAX_DIMENSION, dataUrlBytes, isValidPhoto, sanitizePhoto } from "../engine/photo";
-import { fitDimensions } from "./photo";
+import { centerCrop, fitDimensions } from "./photo";
 
 const jpeg = `data:image/jpeg;base64,${"A".repeat(256)}`;
 const photo = {
@@ -24,6 +24,21 @@ describe("fitDimensions", () => {
 
   it("handles a missing frame", () => {
     expect(fitDimensions(0, 0)).toEqual({ width: 0, height: 0 });
+  });
+});
+
+describe("centerCrop", () => {
+  it("crops a landscape frame to the portrait viewfinder ratio", () => {
+    expect(centerCrop(1280, 720, 3 / 4)).toEqual({ sx: 370, sy: 0, sw: 540, sh: 720 });
+  });
+
+  it("crops a portrait frame to a wider review ratio", () => {
+    expect(centerCrop(720, 1280, 1)).toEqual({ sx: 0, sy: 280, sw: 720, sh: 720 });
+  });
+
+  it("keeps the full frame when the aspect already matches or is invalid", () => {
+    expect(centerCrop(640, 480, 4 / 3)).toEqual({ sx: 0, sy: 0, sw: 640, sh: 480 });
+    expect(centerCrop(640, 480, 0)).toEqual({ sx: 0, sy: 0, sw: 640, sh: 480 });
   });
 });
 

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { EmptyState } from "../components/EmptyState";
 import { PageHeader } from "../components/Fields";
 import { ArrowRightIcon, BoxIcon, LayersIcon, SearchIcon } from "../components/Icons";
-import { locationPath, objectPlacements } from "../engine/locations";
+import { latestPhotoAtPlace, locationPath, objectPlacements, parentPath } from "../engine/locations";
 import { searchMemories } from "../engine/search";
 import { locationLink, objectLink } from "../lib/navigation";
 import { formatRelative } from "../lib/time";
@@ -27,7 +27,21 @@ export function Library() {
   const places = results.locations.map((location) => {
     const children = data.locations.filter((l) => l.parentId === location.id).length;
     const placementsHere = data.placements.filter((p) => p.locationId === location.id).length;
-    return { location, children, placementsHere, path: locationPath(data.locations, location.id) };
+    const latest = latestPhotoAtPlace(data, location.id);
+    const object = latest
+      ? data.objects.find((candidate) => candidate.id === latest.placement.objectId)
+      : undefined;
+    const cover = location.cover;
+    return {
+      location,
+      children,
+      placementsHere,
+      parent: parentPath(data.locations, location.id),
+      photo: cover?.photo ?? latest?.placement.photo ?? null,
+      confirmedAt: cover?.confirmedAt ?? latest?.placement.recordedAt ?? null,
+      photoObject: cover ? null : object?.name ?? null,
+      isCover: Boolean(cover),
+    };
   });
 
   return (
@@ -179,28 +193,74 @@ export function Library() {
                 : "Rooms, furniture and containers you register will appear here."}
             </EmptyState>
           ) : (
-            <ul className="card divide-y divide-paper-line overflow-hidden">
-              {places.map(({ location, children, placementsHere, path }) => (
-                <li key={location.id}>
-                  <Link
-                    {...locationLink(location.id)}
-                    className="flex min-h-[5rem] items-center gap-4 px-4 py-4 transition-colors hover:bg-paper sm:px-5"
-                  >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-paper-sunken text-ink-soft">
-                      <LayersIcon className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-ink">{location.name}</p>
-                      <p className="mt-0.5 truncate text-sm text-ink-muted">{path}</p>
-                      <p className="mt-1 text-xs text-ink-faint">
-                        {children > 0 ? `${children} inside · ` : ""}
-                        {placementsHere} placement{placementsHere === 1 ? "" : "s"} recorded here
-                      </p>
-                    </div>
-                    <ArrowRightIcon className="h-4 w-4 shrink-0 text-ink-faint" />
-                  </Link>
-                </li>
-              ))}
+            <ul className="columns-2 gap-3 sm:gap-4" aria-label="Places contact sheet">
+              {places.map(
+                ({ location, children, placementsHere, parent, photo, confirmedAt, photoObject, isCover }, index) => (
+                  <li key={location.id} className="mb-3 break-inside-avoid sm:mb-4">
+                    <Link
+                      {...locationLink(location.id)}
+                      aria-label={`Open ${location.name}, ${
+                        isCover ? "place cover photo" : photo ? `photo of ${photoObject ?? "an object"}` : "text only"
+                      }, ${parent}`}
+                      className={`group relative flex overflow-hidden rounded-xl2 border border-paper-line transition-colors hover:border-teal/45 focus-visible:border-teal ${
+                        photo
+                          ? ["aspect-[4/5]", "aspect-[3/4]", "aspect-square", "aspect-[5/6]"][index % 4]
+                          : "min-h-44 bg-paper-raised"
+                      }`}
+                    >
+                      {photo ? (
+                        <>
+                          <img
+                            src={photo.dataUrl}
+                            alt={
+                              isCover
+                                ? `User-confirmed cover photo for ${location.name}`
+                                : `User-confirmed photo for ${photoObject ?? "an object"} at ${location.name}`
+                            }
+                            className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.025]"
+                            loading="lazy"
+                          />
+                          <span className="absolute inset-0 bg-gradient-to-t from-black via-black/55 to-transparent" />
+                        </>
+                      ) : (
+                        <>
+                          <span className="absolute inset-0 bg-[radial-gradient(circle_at_75%_15%,rgba(140,146,114,0.16),transparent_45%)]" />
+                          <LayersIcon className="absolute right-3 top-3 h-5 w-5 text-ink-faint" />
+                        </>
+                      )}
+                      <div className="relative mt-auto w-full p-3.5 text-white [text-shadow:0_1px_12px_rgba(0,0,0,.75)]">
+                        {photo && confirmedAt ? (
+                          <p className="mb-1 text-[0.64rem] font-medium text-white/70">
+                            {isCover ? "Place cover · " : ""}
+                            {new Date(confirmedAt).toLocaleDateString(undefined, {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })}
+                          </p>
+                        ) : (
+                          <p className="mb-1 text-[0.64rem] font-medium text-ink-faint">Text only</p>
+                        )}
+                        <p
+                          className={`font-display text-[1.15rem] font-medium leading-tight tracking-[-0.035em] ${
+                            photo ? "text-white" : "text-ink"
+                          }`}
+                        >
+                          {location.name}
+                        </p>
+                        <p className={`mt-0.5 truncate text-xs ${photo ? "text-white/70" : "text-ink-muted"}`}>{parent}</p>
+                        <p className={`mt-2 text-[0.68rem] ${photo ? "text-white/55" : "text-ink-faint"}`}>
+                          {children > 0 ? `${children} inside · ` : ""}
+                          {placementsHere} placement{placementsHere === 1 ? "" : "s"}
+                        </p>
+                      </div>
+                      <ArrowRightIcon
+                        className={`absolute bottom-3.5 right-3.5 h-4 w-4 ${photo ? "text-white/65" : "text-ink-faint"}`}
+                      />
+                    </Link>
+                  </li>
+                ),
+              )}
             </ul>
           )}
         </section>

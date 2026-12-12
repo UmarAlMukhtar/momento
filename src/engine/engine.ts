@@ -15,6 +15,7 @@ import {
   MemoryEngineError,
   type Location,
   type LocationDraft,
+  type PhotoContext,
   type LocationNode,
   type MemoryData,
   type ObjectRecord,
@@ -138,6 +139,33 @@ export class MemoryEngine {
         throw new MemoryEngineError("DUPLICATE_LOCATION", `“${cleaned}” already exists in this place.`);
       }
       location.name = cleaned;
+      location.updatedAt = this.now().toISOString();
+      return location;
+    });
+  }
+
+  async setLocationCover(id: string, photo: PhotoContext): Promise<Location> {
+    return this.mutate((data) => {
+      const location = data.locations.find((l) => l.id === id);
+      if (!location) throw new MemoryEngineError("LOCATION_NOT_FOUND", "That place no longer exists.");
+      let sanitized: PhotoContext;
+      try {
+        sanitized = sanitizePhoto(photo);
+      } catch {
+        throw new MemoryEngineError("UNKNOWN", "That cover photo could not be saved. Take a smaller still and try again.");
+      }
+      const timestamp = this.now().toISOString();
+      location.cover = { photo: sanitized, confirmedAt: timestamp };
+      location.updatedAt = timestamp;
+      return location;
+    });
+  }
+
+  async removeLocationCover(id: string): Promise<Location> {
+    return this.mutate((data) => {
+      const location = data.locations.find((l) => l.id === id);
+      if (!location) throw new MemoryEngineError("LOCATION_NOT_FOUND", "That place no longer exists.");
+      location.cover = undefined;
       location.updatedAt = this.now().toISOString();
       return location;
     });

@@ -13,6 +13,7 @@ import type {
   Location,
   LocationDraft,
   MemoryData,
+  PhotoContext,
   ObjectRecord,
   Placement,
   RecallResult,
@@ -29,6 +30,8 @@ interface MemoryContextValue {
   refresh: () => Promise<void>;
   teachLocation: (draft: LocationDraft) => Promise<Location>;
   renameLocation: (id: string, name: string) => Promise<Location>;
+  setLocationCover: (id: string, photo: PhotoContext) => Promise<Location>;
+  removeLocationCover: (id: string) => Promise<Location>;
   deleteLocation: (id: string) => Promise<{ locations: number; placements: number }>;
   remember: (draft: RememberDraft) => Promise<{ object: ObjectRecord; placement: Placement }>;
   correctPlacement: (id: string, changes: { locationId?: string; note?: string }) => Promise<Placement>;
@@ -93,6 +96,8 @@ export function MemoryProvider({ children }: { children: ReactNode }) {
       refresh,
       teachLocation: (draft) => after(() => engine.teachLocation(draft)),
       renameLocation: (id, name) => after(() => engine.renameLocation(id, name)),
+      setLocationCover: (id, photo) => after(() => engine.setLocationCover(id, photo)),
+      removeLocationCover: (id) => after(() => engine.removeLocationCover(id)),
       deleteLocation: (id) => after(() => engine.deleteLocation(id)),
       remember: (draft) => after(() => engine.remember(draft)),
       correctPlacement: (id, changes) => after(() => engine.correctPlacement(id, changes)),

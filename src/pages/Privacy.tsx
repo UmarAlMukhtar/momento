@@ -185,28 +185,33 @@ export function Privacy() {
             <h2 className="font-display text-xl text-ink">Optional photo context, on your terms</h2>
             <p className="muted mt-2">
               The camera is off by default and is never opened in the background. It starts only
-              after you tap “Add a photo” on the Remember form. You see the live preview, take one
-              still, and can retake or cancel before choosing “Use this photo.” Every camera track
-              is stopped as soon as the still is taken, and also on cancel, error, tab hiding,
-              navigation, or leaving the page.
+              after you tap “Add a photo” on the Remember form or “Add a cover photo” on an existing
+              place. You see the live preview, take one still, and can retake or cancel before
+              choosing “Use this photo.” Every camera track is stopped as soon as the still is
+              taken, and also on cancel, error, tab hiding, navigation, or leaving the page.
             </p>
             <p className="muted mt-3">
-              A photo is stored only if you tap “Use this photo” and then confirm the placement. It
-              is a small compressed JPEG (at most 640 px on the long edge and about 96 KB) kept in
-              the same local IndexedDB record as that placement. It is not uploaded and is never
-              analyzed by Memento or any remote service. There is no object recognition.
+              A placement photo is stored only if you tap “Use this photo” and then confirm the
+              placement. A place cover is stored only if you tap “Use this photo” and then tap “Save
+              cover” on the place itself. Both are small compressed JPEGs (at most 640 px on the long
+              edge and about 96 KB) kept in local IndexedDB with that placement or place. They are
+              not uploaded and are never analyzed by Memento or any remote service. There is no
+              object recognition.
             </p>
             <p className="muted mt-3">
               Recall and history show the saved still with the label “User-confirmed photo” and the
               time it was taken. It records what you chose to capture at that moment. It is not a
               live view, not proof of where an object is now, and not a present-day verification.
-              Deleting the placement, forgetting the object, or clearing all data deletes the photo
-              with it. Cancelling or retaking leaves no new image behind.
+              A place cover appears first in the Places gallery; otherwise the latest confirmed
+              photo at that exact place is used. Removing the cover, deleting the place, deleting its
+              placement, forgetting the object, or clearing all data releases the relevant image.
+              Cancelling or retaking leaves no new image behind.
             </p>
             <p className="muted mt-3">
               Camera access needs a browser with camera support and a secure page (HTTPS or
               localhost). If it is unavailable or permission is refused, the text form still works
-              and no photo is stored. The JSON export includes any photos you attached.
+              and no photo is stored. The JSON export includes any placement photos and place covers
+              you confirmed.
             </p>
           </div>
         </div>

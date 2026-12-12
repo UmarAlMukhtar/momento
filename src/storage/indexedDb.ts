@@ -46,6 +46,11 @@ function sanitize(data: MemoryData | undefined): MemoryData {
   }
   return {
     ...data,
+    locations: data.locations.map((location) =>
+      location.cover && (!location.cover.photo || !isValidPhoto(location.cover.photo))
+        ? { ...location, cover: undefined }
+        : location,
+    ),
     placements: data.placements.map((placement) =>
       placement.photo && !isValidPhoto(placement.photo)
         ? { ...placement, photo: undefined }

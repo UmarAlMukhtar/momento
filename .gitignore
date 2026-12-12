@@ -12,3 +12,10 @@ test-results/
 __pycache__/
 *.py[cod]
 .venv/
+
+# Android build outputs and local SDK path
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk

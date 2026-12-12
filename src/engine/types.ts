@@ -21,6 +21,13 @@ export function locationKindLabel(kind: LocationKind): string {
   return LOCATION_KINDS.find((k) => k.value === kind)?.label ?? "Place";
 }
 
+export interface PlaceCover {
+  /** A still the user explicitly confirmed as this exact place's cover. */
+  photo: PhotoContext;
+  /** When the user tapped Save cover, not merely when the still was taken. */
+  confirmedAt: string;
+}
+
 export interface Location {
   id: string;
   name: string;
@@ -28,6 +35,8 @@ export interface Location {
   parentId: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Optional user-confirmed cover for this exact place. */
+  cover?: PlaceCover;
 }
 
 export type Provenance = "command" | "form";

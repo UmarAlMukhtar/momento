@@ -5,8 +5,9 @@ import { Dialog } from "../components/Dialog";
 import { EmptyState } from "../components/EmptyState";
 import { Field, PageHeader } from "../components/Fields";
 import { BoxIcon, LayersIcon, PencilIcon, TrashIcon } from "../components/Icons";
+import { PhotoContextField } from "../components/PhotoContextField";
 import { descendantIds, flattenLocations, locationPath, objectPlacements } from "../engine/locations";
-import { locationKindLabel } from "../engine/types";
+import { locationKindLabel, type PhotoContext } from "../engine/types";
 import { locationLink, objectLink, rememberLink, teachLink, useLocationView } from "../lib/navigation";
 import { formatRecorded } from "../lib/time";
 import { useMemory } from "../state/MemoryProvider";
@@ -15,7 +16,7 @@ export function LocationDetail() {
   const view = useLocationView();
   const locationId = view?.locationId ?? "";
   const navigate = useNavigate();
-  const { data, renameLocation, deleteLocation, notify } = useMemory();
+  const { data, renameLocation, setLocationCover, removeLocationCover, deleteLocation, notify } = useMemory();
   const location = data.locations.find((l) => l.id === locationId);
   const nodes = useMemo(() => flattenLocations(data.locations), [data.locations]);
 
@@ -24,6 +25,9 @@ export function LocationDetail() {
   const [renameError, setRenameError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [coverDraft, setCoverDraft] = useState<PhotoContext | null>(null);
+  const [savingCover, setSavingCover] = useState(false);
+  const [removingCover, setRemovingCover] = useState(false);
 
   if (!view) {
     return (
@@ -89,6 +93,30 @@ export function LocationDetail() {
     }
   }
 
+  async function handleSaveCover() {
+    if (!coverDraft) return;
+    setSavingCover(true);
+    try {
+      await setLocationCover(location!.id, coverDraft);
+      setCoverDraft(null);
+      notify(`Cover photo saved for ${location!.name}`);
+    } finally {
+      setSavingCover(false);
+    }
+  }
+
+  async function handleRemoveCover() {
+    setSavingCover(true);
+    try {
+      await removeLocationCover(location!.id);
+      setCoverDraft(null);
+      notify(`Cover photo removed from ${location!.name}`);
+      setRemovingCover(false);
+    } finally {
+      setSavingCover(false);
+    }
+  }
+
   async function handleDelete() {
     setBusy(true);
     try {
@@ -122,6 +150,65 @@ export function LocationDetail() {
           Add a place inside →
         </Link>
       </div>
+
+      <section aria-labelledby="place-cover-heading" className="mb-8 rounded-xl2 border border-paper-line bg-paper-raised p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 id="place-cover-heading" className="section-title">
+              Place cover
+            </h2>
+            <p className="muted mt-1 max-w-[55ch]">
+              An optional photo of this exact place. It appears first in the Places gallery; otherwise
+              the latest confirmed photo from this place is used.
+            </p>
+          </div>
+          {location.cover ? (
+            <button type="button" className="btn-quiet min-h-11 text-sm" onClick={() => setRemovingCover(true)}>
+              <TrashIcon className="h-4 w-4" />
+              Remove cover
+            </button>
+          ) : null}
+        </div>
+
+        {location.cover ? (
+          <figure className="mt-4 overflow-hidden rounded-xl border border-paper-line bg-paper">
+            <img
+              src={location.cover.photo.dataUrl}
+              alt={`User-confirmed cover photo for ${location.name}`}
+              className="max-h-64 w-full object-cover"
+            />
+            <figcaption className="px-4 py-3 text-xs leading-relaxed text-ink-muted">
+              Place cover · confirmed {formatRecorded(location.cover.confirmedAt)}. This is your
+              confirmed still of {location.name}, not recognition or a live view.
+            </figcaption>
+          </figure>
+        ) : (
+          <p className="mt-4 rounded-lg border border-dashed border-paper-line px-4 py-3 text-sm text-ink-muted">
+            No cover yet. This place uses its latest confirmed placement photo, or a text-first tile.
+          </p>
+        )}
+
+        <div className="mt-4">
+          <PhotoContextField
+            value={coverDraft}
+            onChange={setCoverDraft}
+            label="Place cover photo"
+            hint="A still of this exact place, not an object placement. The camera stays off until you tap."
+            addLabel={location.cover ? "Replace cover photo" : "Add a cover photo"}
+            removeLabel="Discard selected cover"
+            useNote="Tap Save cover below to store it on this place."
+          />
+        </div>
+
+        {coverDraft ? (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-primary min-h-11" onClick={handleSaveCover} disabled={savingCover}>
+              {savingCover ? "Saving cover…" : "Save cover"}
+            </button>
+            <p className="text-xs text-ink-faint">Nothing is stored until you tap Save cover.</p>
+          </div>
+        ) : null}
+      </section>
 
       {children.length > 0 ? (
         <section className="mb-8" aria-labelledby="inside-heading">
@@ -233,6 +320,17 @@ export function LocationDetail() {
           />
         </Field>
       </Dialog>
+
+      <ConfirmDialog
+        open={removingCover}
+        title={`Remove the cover photo for ${location.name}?`}
+        description="This releases the cover image from local storage. The place and its placements stay. A placement photo at this exact place may then appear in the gallery."
+        confirmLabel="Remove cover"
+        tone="danger"
+        busy={savingCover}
+        onConfirm={handleRemoveCover}
+        onClose={() => setRemovingCover(false)}
+      />
 
       <ConfirmDialog
         open={deleting}
