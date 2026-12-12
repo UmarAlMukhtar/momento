@@ -1,0 +1,241 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Field, PageHeader } from "../components/Fields";
+import { ShieldIcon, TrashIcon } from "../components/Icons";
+import { useMemory } from "../state/MemoryProvider";
+
+export function Privacy() {
+  const { data, clearAll, notify } = useMemory();
+  const [clearing, setClearing] = useState(false);
+  const [confirmation, setConfirmation] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [exported, setExported] = useState(false);
+
+  async function handleClear() {
+    setBusy(true);
+    try {
+      await clearAll();
+      notify("All local memories deleted");
+      setClearing(false);
+      setConfirmation("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleExport() {
+    const payload = {
+      app: "Memento",
+      formatVersion: 1,
+      exportedAt: new Date().toISOString(),
+      locations: data.locations,
+      objects: data.objects,
+      placements: data.placements,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `memento-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    setExported(true);
+  }
+
+  return (
+    <div className="max-w-3xl">
+      <PageHeader
+        eyebrow="Privacy Centre"
+        title="Your memories, under your control"
+        description="Memento is built so that remembering where you put something does not require recording your life. Here is exactly what that means — including the limits."
+      />
+
+      <section className="card mb-5 p-6">
+        <div className="flex items-start gap-4">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-soft text-teal-deep">
+            <ShieldIcon className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="font-display text-xl text-ink">Stored only in this browser</h2>
+            <p className="muted mt-2">
+              Every place, object and placement is saved in this browser’s IndexedDB database. It is
+              not sent to Manus, to Memento’s creators, or to any other service. There is no account
+              and no cloud sync.
+            </p>
+          </div>
+        </div>
+
+        <dl className="mt-6 grid grid-cols-3 gap-3">
+          {[
+            ["Places", data.locations.length],
+            ["Objects", data.objects.length],
+            ["Placements", data.placements.length],
+          ].map(([label, count]) => (
+            <div key={label} className="rounded-xl border border-paper-line bg-paper px-4 py-3">
+              <dt className="text-xs font-medium uppercase tracking-[0.1em] text-ink-faint">{label}</dt>
+              <dd className="mt-1 font-display text-2xl text-ink">{count}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="card mb-5 p-6">
+        <h2 className="font-display text-xl text-ink">The honest limits</h2>
+        <ul className="mt-4 space-y-3.5 text-[0.95rem] leading-relaxed text-ink-soft">
+          <li className="flex gap-3">
+            <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
+            <span>
+              <strong className="font-semibold text-ink">Browser-local storage is not encrypted by Memento.</strong>{" "}
+              Anyone with access to your unlocked device and browser profile may be able to read these
+              memories. We do not claim that they are encrypted or completely secure.
+            </span>
+          </li>
+          <li className="flex gap-3">
+            <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
+            <span>
+              <strong className="font-semibold text-ink">Clearing browser data can erase your memories.</strong>{" "}
+              Clearing site data, using “clear browsing data”, resetting the browser, uninstalling it,
+              or using private/incognito windows may remove everything saved here. There is no remote
+              backup.
+            </span>
+          </li>
+          <li className="flex gap-3">
+            <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
+            <span>
+              <strong className="font-semibold text-ink">This browser only.</strong> Memories do not
+              appear in another browser, on another device, or in a different browser profile.
+            </span>
+          </li>
+          <li className="flex gap-3">
+            <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-teal" />
+            <span>
+              <strong className="font-semibold text-ink">A backup is a file you keep.</strong> The
+              download below is an ordinary JSON file. Once you save it, it is your responsibility;
+              Memento cannot recover it for you.
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <section className="card mb-5 p-6">
+        <h2 className="font-display text-xl text-ink">What Memento does not do</h2>
+        <ul className="mt-4 grid gap-3 text-[0.95rem] text-ink-soft sm:grid-cols-2">
+          {[
+            "No telemetry or analytics",
+            "No external AI requests",
+            "No continuous camera access",
+            "No continuous microphone access",
+            "No raw image or audio storage",
+            "No personal memory content in logs",
+            "No advertising identifiers",
+            "No third-party tracking scripts",
+          ].map((item) => (
+            <li key={item} className="flex items-start gap-2.5">
+              <span aria-hidden="true" className="mt-0.5 text-teal">
+                ✓
+              </span>
+              {item}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-4 text-sm leading-relaxed text-ink-muted">
+          You can confirm this yourself: open your browser’s developer tools, switch to the Network
+          tab, and use Memento. Saving a place or asking a question does not create any request. The
+          page only loads its own application files.
+        </p>
+      </section>
+
+      <section className="card mb-5 p-6">
+        <h2 className="font-display text-xl text-ink">Your controls</h2>
+        <div className="mt-4 space-y-4">
+          <div className="flex flex-col gap-3 rounded-xl border border-paper-line bg-paper px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-medium text-ink">Inspect or correct memories</p>
+              <p className="text-sm text-ink-muted">Every place and object can be opened, edited or deleted.</p>
+            </div>
+            <Link to="/library" className="btn-secondary shrink-0">
+              Open Memory Library
+            </Link>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-xl border border-paper-line bg-paper px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-medium text-ink">Download a copy</p>
+              <p className="text-sm text-ink-muted">
+                A local JSON file, created in this tab. Nothing is uploaded.
+              </p>
+            </div>
+            <button type="button" className="btn-secondary shrink-0" onClick={handleExport}>
+              {exported ? "Download again" : "Download my data"}
+            </button>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-xl border border-[#e3c9bf] bg-clay-soft/40 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-medium text-ink">Delete everything</p>
+              <p className="text-sm text-ink-muted">
+                Permanently removes all places, objects and placements from this browser.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-danger shrink-0"
+              onClick={() => {
+                setConfirmation("");
+                setClearing(true);
+              }}
+            >
+              <TrashIcon className="h-4 w-4" />
+              Clear all data
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-xl2 border border-paper-line bg-paper-sunken/60 p-6">
+        <p className="eyebrow">Looking ahead</p>
+        <h2 className="mt-2 font-display text-xl text-ink">Camera, voice and local AI are not enabled</h2>
+        <p className="muted mt-2">
+          This version does not access your camera or microphone and does not run AI. A future version
+          is planned to offer optional camera capture and local vision or speech processing that runs
+          on your own device. Those features are not part of this release, and no simulated AI
+          behaviour is included.
+        </p>
+        <Link to="/" className="btn-quiet mt-4 -ml-3">
+          ← Back to Memento
+        </Link>
+      </section>
+
+      <ConfirmDialog
+        open={clearing}
+        title="Delete all memories?"
+        description="This permanently removes every place, object and placement stored in this browser. It cannot be undone, and Memento keeps no backup."
+        confirmLabel="Delete everything"
+        tone="danger"
+        busy={busy}
+        confirmDisabled={confirmation !== "DELETE"}
+        onConfirm={handleClear}
+        onClose={() => setClearing(false)}
+      >
+        <Field
+          label="Type DELETE to confirm"
+          htmlFor="confirm-clear"
+          hint="This is deliberately awkward: there is no undo."
+        >
+          <input
+            id="confirm-clear"
+            className="input"
+            value={confirmation}
+            onChange={(event) => setConfirmation(event.target.value)}
+            autoComplete="off"
+            placeholder="DELETE"
+            autoFocus
+          />
+        </Field>
+      </ConfirmDialog>
+    </div>
+  );
+}
