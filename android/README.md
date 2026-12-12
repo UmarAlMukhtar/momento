@@ -7,7 +7,7 @@ The Android app uses native Java views, Camera2 for optional stills, and SQLite 
 | Requirement | Value |
 | --- | --- |
 | Application ID | `com.memento.local` |
-| Version | `2.0.1` (version code 5) |
+| Version | `2.0.2` (version code 6) |
 | Minimum Android | Android 8.0 (API 26) |
 | Compile and target SDK | API 34 |
 | APK architecture | ARM64 (`arm64-v8a`) |
@@ -31,13 +31,17 @@ Use `adb install -r` to update an existing installation with the same applicatio
 
 The app keeps memory records and any approved photos in app-private storage. The manifest has no Internet permission and disables OS backup. A consent-gated import is offered when the app detects the earlier Android wrapper's local WebView database. The browser companion has its own library.
 
+Visual matching stores numerical descriptions on the device without saving the camera frames used to create them. Deleting a place removes its descriptions. Exports omit these descriptions.
+
 ## Try the demo on a phone
 
 Keep **Nova** or choose a wake name during setup. Allow the microphone for voice and the camera for the viewfinder. Tap **Enable hands-free wake** if you want to open each session by saying “Hey Nova” from the unlocked Memento home screen. You can make these choices later in settings.
 
-1. Say “Hey Nova” and wait for the viewfinder. Say “This is my study table.” Wait for the saved place to appear, then say “OK, bye Nova.”
-2. Say “Hey Nova” again. Wait for the viewfinder, then say “Keys here.” Nova can save the placement directly while the confirmed place is active, for up to 10 minutes. If Nova asks “Did you mean keys here?”, answer “yes” or “no.” You can also try “I left my keys here.” If it asks where, answer “Study Table” or say “I don't know” to end the follow-up. Say “OK, bye Nova” to close.
-3. Say “Hey Nova” and wait for the viewfinder. Ask “Where are my keys?” Check the saved place and local time. Tap the answer to see the full record. If you captured and approved a photo for that placement, check that it appears. Say “OK, bye Nova.”
+1. Say “Hey Nova” and wait for the viewfinder. Point the camera at your chair, hold it steady, and say “This is my chair.” Wait for “Visual cue saved.” Point at your workspace, let the view settle, then say “This is my workspace.” Wait for “Visual cue saved” again and say “OK, bye Nova” to close.
+2. Say “Hey Nova” again. Point at the chair and say “Keys here.” If Nova recognizes the view, it suggests the chair and asks you to confirm. If the view is unclear, Nova asks which place you mean. Say “yes” to a correct suggestion, name the place if asked, or say “no” or “I don't know” to cancel. You can also select a place manually or say “I left my keys on my chair.” Say “OK, bye Nova” to close.
+3. Say “Hey Nova” and wait for the viewfinder. Ask “Where are my keys?” Check the saved place and local time. Tap the answer to see the full record. Say “OK, bye Nova.”
+
+To match a place saved in an earlier version, teach it by name once with the camera on. Existing names and placements stay as saved.
 
 Tap the amber globe to start or stop listening, the keyboard icon to type, or the camera icon to capture a photo for review. Tap the current place to change it or **×** to close the session. Use the upper-right menu to turn off the camera or mute and unmute replies. Spoken replies use the phone's media volume and require an installed offline English text-to-speech voice.
 
