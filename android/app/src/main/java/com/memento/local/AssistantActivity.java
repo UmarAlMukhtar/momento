@@ -8,12 +8,13 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -23,12 +24,16 @@ import android.view.Gravity;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
+import android.widget.PopupMenu;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -71,6 +76,8 @@ public final class AssistantActivity extends Activity {
     private boolean sessionInitialized;
     private boolean handoffUtteranceHandled;
     private String speakingId;
+    private Runnable deferredReply;
+    private Runnable playbackTimeout;
     private String coverLocationId; // non-null when launched strictly to capture a place cover
     private boolean cameraWanted = true;
     private boolean awaitingPermission;
@@ -90,21 +97,19 @@ public final class AssistantActivity extends Activity {
     private FrameLayout reviewOverlay;
     private ImageView reviewImageView;
     private TextView statusBadge;
-    private Button cameraToggleBtn;
-    private Button muteBtn;
-    private Button activePlaceBtn;
-    private TextView transcriptView;
+    private TextView activePlaceBtn;
     private TextView replyView;
+    private TextView recallTimeView;
     private LinearLayout liveVoiceRow;
-    private ProgressBar voiceSpinner;
-    private TextView voiceReducedDots;
-    private TextView voicePhaseText;
     private TextView livePartialLine;
     private ImageView recallPhotoView;
     private LinearLayout dynamicActionBox;
     private AudioOrbView audioOrbView;
-    private Button micButton;
-    private Button shutterButton;
+    private ImageButton shutterButton;
+    private LinearLayout voiceControls;
+    private LinearLayout keyboardControls;
+    private ScrollView dialogueScroll;
+    private boolean keyboardOpen;
     private EditText typeInput;
     private boolean suppressTypeCancel;
     private boolean closingViaFarewell;
@@ -115,6 +120,7 @@ public final class AssistantActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
         // Enforce lock-screen boundary defensively before creating camera or reading DB.
         KeyguardManager km = getSystemService(KeyguardManager.class);
@@ -159,23 +165,20 @@ public final class AssistantActivity extends Activity {
             public void onCameraReady() {
                 cameraOffCurtain.setVisibility(View.GONE);
                 shutterButton.setVisibility(View.VISIBLE);
-                cameraToggleBtn.setText("Camera off");
                 proceedToVoiceAfterCamera();
             }
 
             @Override
             public void onCameraStopped() {
                 cameraOffCurtain.setVisibility(View.VISIBLE);
-                shutterButton.setVisibility(View.GONE);
-                cameraToggleBtn.setText("Camera on");
+                shutterButton.setVisibility(View.INVISIBLE);
             }
 
             @Override
             public void onCameraError(String message) {
                 cameraWanted = false;
                 cameraOffCurtain.setVisibility(View.VISIBLE);
-                shutterButton.setVisibility(View.GONE);
-                cameraToggleBtn.setText("Camera on");
+                shutterButton.setVisibility(View.INVISIBLE);
                 setStatusLabel("Camera off", UiKit.INK_MUTED);
                 if (coverLocationId != null) {
                     Toast.makeText(AssistantActivity.this, message, Toast.LENGTH_LONG).show();
@@ -194,6 +197,7 @@ public final class AssistantActivity extends Activity {
         ttsManager = new OfflineTtsManager(this, new OfflineTtsManager.Listener() {
             @Override
             public void onTtsReadyChanged(boolean ready, String detail) {
+                if (deferredReply != null) deferredReply.run();
             }
 
             @Override
@@ -208,6 +212,7 @@ public final class AssistantActivity extends Activity {
             @Override
             public void onTtsDone(String utteranceId) {
                 if (!utteranceId.equals(speakingId) || !foreground) return;
+                clearPlaybackTimeout();
                 speakingId = null;
                 ttsSpeaking = false;
                 dialogueState = DialogueEngine.markTtsFinished(
@@ -218,6 +223,13 @@ public final class AssistantActivity extends Activity {
                 } else {
                     setStatusLabel("Ready", UiKit.READY_GREEN);
                 }
+            }
+
+            @Override
+            public void onTtsError(String utteranceId) {
+                if (!utteranceId.equals(speakingId) || !foreground) return;
+                showVoiceNotice(dialogueState.wakeName + " couldn’t speak. The reply is on screen.");
+                onTtsDone(utteranceId);
             }
         });
 
@@ -254,273 +266,283 @@ public final class AssistantActivity extends Activity {
 
     private void buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(UiKit.BG);
+        root.setBackgroundColor(0xFF101010);
         root.setFocusableInTouchMode(true);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
-        // 1. Edge-to-edge native Camera2 TextureView
+        FrameLayout.LayoutParams full = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         viewfinder = new TextureView(this);
-        root.addView(viewfinder, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        // Subtle dark curtain when camera is off
+        root.addView(viewfinder, full);
         cameraOffCurtain = new View(this);
-        cameraOffCurtain.setBackgroundColor(UiKit.BG);
-        root.addView(cameraOffCurtain, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        cameraOffCurtain.setBackgroundColor(0xFF101010);
+        root.addView(cameraOffCurtain, new FrameLayout.LayoutParams(full));
 
-        // Warm dark gradient scrim for calm Caro readability
         View scrim = new View(this);
-        GradientDrawable scrimGrad = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x99171310, 0x22171310, 0xDD171310, 0xFA171310});
-        scrim.setBackground(scrimGrad);
-        root.addView(scrim, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xB5000000, 0x00000000, 0x00000000, 0xB9000000, 0xFA000000}));
+        root.addView(scrim, new FrameLayout.LayoutParams(full));
 
-        // 2. Top control bar
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 16), UiKit.dp(this, 14), UiKit.dp(this, 10));
+        LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        root.addView(overlay, new FrameLayout.LayoutParams(full));
+        overlay.addView(createTopBar());
 
-        statusBadge = UiKit.badge(this, "Waiting", UiKit.INK, UiKit.CARD);
-        statusBadge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        topBar.addView(statusBadge);
+        // A long reply or keyboard can take space without pushing the controls offscreen.
+        dialogueScroll = new ScrollView(this);
+        dialogueScroll.setFillViewport(true);
+        dialogueScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        dialogueScroll.setVerticalScrollBarEnabled(false);
 
-        View spacer = new View(this);
-        topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        cameraToggleBtn = UiKit.chipButton(this, "Camera off", false);
-        cameraToggleBtn.setOnClickListener(v -> toggleCamera());
-        if (!typedOnlyMode) topBar.addView(cameraToggleBtn);
-
-        muteBtn = UiKit.chipButton(this, AssistantPrefs.isMuted(this) ? "Unmute" : "Mute", AssistantPrefs.isMuted(this));
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.leftMargin = UiKit.dp(this, 6);
-        muteBtn.setOnClickListener(v -> toggleMute());
-        if (!typedOnlyMode) topBar.addView(muteBtn, mlp);
-
-        Button closeBtn = UiKit.chipButton(this, "Close", false);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.leftMargin = UiKit.dp(this, 6);
-        closeBtn.setOnClickListener(v -> closeSessionCleanly());
-        topBar.addView(closeBtn, clp);
-
-        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        root.addView(topBar, topLp);
-
-        // 3. Bottom interactive Caro sheet
-        LinearLayout bottomSheet = new LinearLayout(this);
-        bottomSheet.setOrientation(LinearLayout.VERTICAL);
-        int pad = UiKit.dp(this, 16);
-        bottomSheet.setPadding(pad, UiKit.dp(this, 12), pad, UiKit.dp(this, 20));
-
-        // Active place chip (explicitly confirmed ONLY — never guessed from camera)
-        if (coverLocationId == null) {
-            activePlaceBtn = UiKit.chipButton(this, formatActivePlaceLabel(), false);
-            activePlaceBtn.setOnClickListener(v -> pickActivePlace());
-            bottomSheet.addView(activePlaceBtn, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        }
-
-        // Dialogue card
-        LinearLayout dialogCard = UiKit.card(this);
-        dialogCard.setBackground(UiKit.rounded(0xE6221C18, UiKit.BORDER, 18, this));
-
-        String headerText = coverLocationId != null
-                ? "Capture place cover photo"
-                : (teachOnlyMode
-                        ? "Teach a place · say the place name"
-                        : dialogueState.wakeName + " · offline assistant");
-        dialogCard.addView(UiKit.eyebrow(this, headerText));
-
-        transcriptView = UiKit.muted(this, "");
-        transcriptView.setVisibility(View.GONE);
-        dialogCard.addView(transcriptView, UiKit.matchWrap(6, this));
-
-        replyView = UiKit.body(
-                this,
-                coverLocationId != null
-                        ? "Frame the place and tap Shutter to take one still photo."
-                        : (teachOnlyMode
-                                ? "Say \"Bedroom\" or \"This is my study table in the bedroom\". Nothing saves until you confirm."
-                                : dialogueState.message));
-        dialogCard.addView(replyView, UiKit.matchWrap(6, this));
+        LinearLayout dialogue = new LinearLayout(this);
+        dialogue.setOrientation(LinearLayout.VERTICAL);
+        dialogue.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        int margin = UiKit.dp(this, 24);
+        dialogue.setPadding(margin, UiKit.dp(this, 8), margin, UiKit.dp(this, 10));
+        replyView = sessionText(22, Color.WHITE);
+        replyView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        dialogue.addView(replyView, UiKit.matchWrap(0, this));
+        recallTimeView = sessionText(13, 0xFFD0D0D0);
+        recallTimeView.setVisibility(View.GONE);
+        dialogue.addView(recallTimeView, UiKit.matchWrap(5, this));
 
         recallPhotoView = new ImageView(this);
+        recallPhotoView.setContentDescription("Saved placement photo");
         recallPhotoView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        recallPhotoView.setBackground(UiKit.rounded(0xFF191919, 0, 14, this));
+        recallPhotoView.setClipToOutline(true);
         recallPhotoView.setVisibility(View.GONE);
-        LinearLayout.LayoutParams rplp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(this, 140));
-        rplp.topMargin = UiKit.dp(this, 10);
-        dialogCard.addView(recallPhotoView, rplp);
+        LinearLayout.LayoutParams photoParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(this, 100));
+        photoParams.topMargin = UiKit.dp(this, 12);
+        dialogue.addView(recallPhotoView, photoParams);
 
         dynamicActionBox = new LinearLayout(this);
         dynamicActionBox.setOrientation(LinearLayout.VERTICAL);
-        dialogCard.addView(dynamicActionBox, UiKit.matchWrap(8, this));
+        dialogue.addView(dynamicActionBox, UiKit.matchWrap(0, this));
+        dialogueScroll.addView(dialogue);
+        overlay.addView(dialogueScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        bottomSheet.addView(dialogCard, UiKit.matchWrap(10, this));
-
-        // Quiet single-line live partial + compact native loading state right by the mic
-        if (coverLocationId == null) {
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setPadding(UiKit.dp(this, 16), 0, UiKit.dp(this, 16), UiKit.dp(this, 18));
+        if (!typedOnlyMode) {
             liveVoiceRow = new LinearLayout(this);
-            liveVoiceRow.setOrientation(LinearLayout.HORIZONTAL);
-            liveVoiceRow.setGravity(Gravity.CENTER_VERTICAL);
-            liveVoiceRow.setBackground(UiKit.rounded(0xCC221C18, UiKit.BORDER, 14, this));
-            int lvPadH = UiKit.dp(this, 12);
-            int lvPadV = UiKit.dp(this, 8);
-            liveVoiceRow.setPadding(lvPadH, lvPadV, lvPadH, lvPadV);
-            liveVoiceRow.setVisibility(View.GONE);
-
-            voiceSpinner = new ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
-            voiceSpinner.setIndeterminate(true);
-            voiceSpinner.setContentDescription("Processing voice");
-            voiceSpinner.setVisibility(View.GONE);
-            LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
-                    UiKit.dp(this, 18), UiKit.dp(this, 18));
-            spLp.rightMargin = UiKit.dp(this, 8);
-            liveVoiceRow.addView(voiceSpinner, spLp);
-
-            voiceReducedDots = new TextView(this);
-            voiceReducedDots.setText("···");
-            voiceReducedDots.setTextColor(UiKit.EMBER);
-            voiceReducedDots.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            voiceReducedDots.setVisibility(View.GONE);
-            LinearLayout.LayoutParams dtLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            dtLp.rightMargin = UiKit.dp(this, 8);
-            liveVoiceRow.addView(voiceReducedDots, dtLp);
-
-            // Polite accessibility announcements for phase transitions ONLY.
-            voicePhaseText = new TextView(this);
-            voicePhaseText.setTextColor(UiKit.INK_SOFT);
-            voicePhaseText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            voicePhaseText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            voicePhaseText.setSingleLine(true);
-            LinearLayout.LayoutParams phLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            phLp.rightMargin = UiKit.dp(this, 8);
-            liveVoiceRow.addView(voicePhaseText, phLp);
-
-            // Quiet single-line live partial transcript: LIVE_REGION_NONE so TalkBack
-            // NEVER auto-reads every incoming partial token.
-            livePartialLine = new TextView(this);
-            livePartialLine.setTextColor(UiKit.INK);
-            livePartialLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            livePartialLine.setSingleLine(true);
+            liveVoiceRow.setOrientation(LinearLayout.VERTICAL);
+            livePartialLine = sessionText(17, Color.WHITE);
+            livePartialLine.setMaxLines(2);
             livePartialLine.setEllipsize(TextUtils.TruncateAt.START);
-            livePartialLine.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_NONE);
-            livePartialLine.setContentDescription("Live speech preview");
-            liveVoiceRow.addView(livePartialLine, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            bottomSheet.addView(liveVoiceRow, UiKit.matchWrap(8, this));
+            livePartialLine.setVisibility(View.GONE);
+            liveVoiceRow.addView(livePartialLine, UiKit.matchWrap(0, this));
+            statusBadge = sessionText(13, 0xFFD7D7D7);
+            statusBadge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            liveVoiceRow.addView(statusBadge, UiKit.matchWrap(5, this));
+            bottom.addView(liveVoiceRow, UiKit.matchWrap(0, this));
         }
 
-        // Central controls row: Shutter · Pulsing Mic · Stop
-        LinearLayout controlsRow = new LinearLayout(this);
-        controlsRow.setOrientation(LinearLayout.HORIZONTAL);
-        controlsRow.setGravity(Gravity.CENTER);
-
-        shutterButton = UiKit.secondaryButton(this, "Shutter");
-        shutterButton.setVisibility(View.GONE);
+        voiceControls = new LinearLayout(this);
+        voiceControls.setGravity(Gravity.CENTER);
+        shutterButton = SessionIcons.button(this, "camera", "Take a photo");
+        shutterButton.setVisibility(View.INVISIBLE);
         shutterButton.setOnClickListener(v -> {
-            pendingListenTurnId = -1;
-            pendingListenAfterTts = false;
+            cancelSpokenReply();
             stopActiveMicSilently();
             cameraController.captureStill();
         });
-        controlsRow.addView(shutterButton);
-
-        // Pulsing mic container
-        if (coverLocationId == null && !typedOnlyMode) {
-            int orbSize = UiKit.dp(this, 56);
+        addControl(voiceControls, shutterButton, 48);
+        if (!typedOnlyMode && coverLocationId == null) {
             audioOrbView = new AudioOrbView(this);
-            LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(orbSize, orbSize);
-            orbLp.leftMargin = UiKit.dp(this, 10);
-            orbLp.rightMargin = UiKit.dp(this, 8);
-            controlsRow.addView(audioOrbView, orbLp);
-
-            micButton = UiKit.primaryButton(this, "Speak");
-            micButton.setBackground(UiKit.rounded(UiKit.EMBER, 0, 34, this));
-            micButton.setContentDescription("Start or stop offline voice input");
-            micButton.setOnClickListener(v -> {
-                if (typeInput != null) typeInput.clearFocus();
+            audioOrbView.setFocusable(true);
+            audioOrbView.setContentDescription("Start listening");
+            audioOrbView.setOnClickListener(v -> {
                 if (micListening) {
                     voiceController.stopListening("assistant", activeVoiceGeneration);
                 } else {
+                    cancelSpokenReply();
                     requestMicAndListen();
                 }
             });
-            LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(
-                    UiKit.dp(this, 68), UiKit.dp(this, 68));
-            micLp.rightMargin = UiKit.dp(this, 12);
-            controlsRow.addView(micButton, micLp);
-
+            addControl(voiceControls, audioOrbView, 88);
+            ImageButton keyboard = SessionIcons.button(this, "keyboard", "Type a command");
+            keyboard.setOnClickListener(v -> showKeyboard(true));
+            addControl(voiceControls, keyboard, 48);
         }
-
-        if (!typedOnlyMode) bottomSheet.addView(controlsRow, UiKit.matchWrap(12, this));
-
-        // Type instead fallback (manual edit IMMEDIATELY cancels active audio + invalidates generation!)
+        if (!typedOnlyMode) bottom.addView(voiceControls, UiKit.matchWrap(3, this));
         if (coverLocationId == null) {
-            LinearLayout typeRow = new LinearLayout(this);
-            typeRow.setOrientation(LinearLayout.HORIZONTAL);
-            typeRow.setGravity(Gravity.CENTER_VERTICAL);
-
-            typeInput = UiKit.input(this, typedOnlyMode ? "Type a command…" : "Type instead…");
-            typeInput.setOnFocusChangeListener((v, focused) -> {
-                if (focused) pauseVoiceForTyping();
-            });
-            typeInput.addTextChangedListener(new TextWatcher() {
-                @Override
-                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-                }
-
-                @Override
-                public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    if (!suppressTypeCancel && count > 0) {
-                        pauseVoiceForTyping();
-                    }
-                }
-
-                @Override
-                public void afterTextChanged(Editable s) {
-                }
-            });
-            typeRow.addView(typeInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            Button sendBtn = UiKit.secondaryButton(this, "Send");
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            slp.leftMargin = UiKit.dp(this, 8);
-            sendBtn.setOnClickListener(v -> {
-                String typed = typeInput.getText().toString().trim();
-                if (typed.isEmpty()) return;
-                stopActiveMicSilently();
-                if (ttsSpeaking) ttsManager.stop();
-                suppressTypeCancel = true;
-                typeInput.setText("");
-                suppressTypeCancel = false;
-                processUtterance(typed, DialogueEngine.Source.TYPED, false);
-            });
-            typeRow.addView(sendBtn, slp);
-            bottomSheet.addView(typeRow, UiKit.matchWrap(10, this));
+            buildKeyboardControls();
+            bottom.addView(keyboardControls, UiKit.matchWrap(3, this));
         }
+        overlay.addView(bottom, UiKit.matchWrap(0, this));
 
-        FrameLayout.LayoutParams bottomLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        root.addView(bottomSheet, bottomLp);
-
-        // 4. Explicit photo Review overlay (Retake / Use still / Discard)
         reviewOverlay = buildReviewOverlay();
         reviewOverlay.setVisibility(View.GONE);
-        root.addView(reviewOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
+        root.addView(reviewOverlay, new FrameLayout.LayoutParams(full));
         setContentView(root);
+
+        if (coverLocationId != null) {
+            showReply("Frame the place and take a photo.");
+        } else if (teachOnlyMode) {
+            showReply("What do you call this place?");
+        } else {
+            showReply("");
+        }
+        setStatusLabel("Ready", UiKit.INK_SOFT);
+        if (typedOnlyMode) {
+            keyboardOpen = true;
+            keyboardControls.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private LinearLayout createTopBar() {
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 10),
+                UiKit.dp(this, 14), UiKit.dp(this, 6));
+        ImageButton close = SessionIcons.button(this, "close", "Close session");
+        close.setOnClickListener(v -> closeSessionCleanly());
+        toolbar.addView(close, square(48));
+
+        activePlaceBtn = sessionText(15, Color.WHITE);
+        activePlaceBtn.setSingleLine(true);
+        activePlaceBtn.setEllipsize(TextUtils.TruncateAt.END);
+        activePlaceBtn.setMinHeight(UiKit.dp(this, 48));
+        activePlaceBtn.setGravity(Gravity.CENTER);
+        activePlaceBtn.setPadding(UiKit.dp(this, 8), 0, UiKit.dp(this, 8), 0);
+        if (coverLocationId == null) {
+            activePlaceBtn.setText(formatActivePlaceLabel());
+            activePlaceBtn.setOnClickListener(v -> pickActivePlace());
+            activePlaceBtn.setFocusable(true);
+            Drawable pin = SessionIcons.glyph(this, "pin");
+            Drawable chevron = SessionIcons.glyph(this, "chevron");
+            int size = UiKit.dp(this, 18);
+            pin.setBounds(0, 0, size, size);
+            chevron.setBounds(0, 0, size, size);
+            activePlaceBtn.setCompoundDrawablePadding(UiKit.dp(this, 4));
+            activePlaceBtn.setCompoundDrawables(pin, null, chevron, null);
+        } else {
+            activePlaceBtn.setText("Place photo");
+        }
+        // Wrap the selected location so the pin and chevron remain next to its text.
+        FrameLayout place = new FrameLayout(this);
+        place.addView(activePlaceBtn, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        toolbar.addView(place, new LinearLayout.LayoutParams(0, UiKit.dp(this, 48), 1f));
+
+        if (typedOnlyMode) {
+            toolbar.addView(new View(this), square(48));
+        } else {
+            ImageButton more = SessionIcons.button(this, "more", "Session options");
+            more.setOnClickListener(v -> showSessionMenu(more));
+            toolbar.addView(more, square(48));
+        }
+        return toolbar;
+    }
+
+    private void showSessionMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(0, 1, 0, cameraWanted ? "Turn camera off" : "Turn camera on");
+        if (coverLocationId == null) {
+            menu.getMenu().add(0, 2, 1, (AssistantPrefs.isMuted(this) ? "Unmute " : "Mute ") + dialogueState.wakeName);
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) toggleCamera();
+            else toggleMute();
+            return true;
+        });
+        menu.show();
+    }
+
+    private void buildKeyboardControls() {
+        keyboardControls = new LinearLayout(this);
+        keyboardControls.setGravity(Gravity.CENTER_VERTICAL);
+        keyboardControls.setVisibility(View.GONE);
+        if (!typedOnlyMode) {
+            ImageButton back = SessionIcons.button(this, "back", "Back to voice");
+            back.setOnClickListener(v -> showKeyboard(false));
+            keyboardControls.addView(back, square(48));
+        }
+
+        typeInput = UiKit.input(this, "Type a command");
+        typeInput.setSingleLine(true);
+        typeInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        typeInput.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEND) return false;
+            submitTypedCommand();
+            return true;
+        });
+        typeInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (!suppressTypeCancel && count > 0) pauseVoiceForTyping();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        keyboardControls.addView(typeInput, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ImageButton send = SessionIcons.button(this, "send", "Send command");
+        send.setOnClickListener(v -> submitTypedCommand());
+        keyboardControls.addView(send, square(48));
+    }
+
+    private void showKeyboard(boolean open) {
+        if (typedOnlyMode || keyboardControls == null) return;
+        keyboardOpen = open;
+        pauseVoiceForTyping();
+        voiceControls.setVisibility(open ? View.GONE : View.VISIBLE);
+        liveVoiceRow.setVisibility(open ? View.GONE : View.VISIBLE);
+        keyboardControls.setVisibility(open ? View.VISIBLE : View.GONE);
+        InputMethodManager input = getSystemService(InputMethodManager.class);
+        if (open) {
+            typeInput.requestFocus();
+            typeInput.post(() -> {
+                if (keyboardOpen && foreground && input != null) {
+                    input.showSoftInput(typeInput, InputMethodManager.SHOW_IMPLICIT);
+                }
+            });
+        } else {
+            if (input != null) input.hideSoftInputFromWindow(typeInput.getWindowToken(), 0);
+            typeInput.clearFocus();
+            setStatusLabel("Ready", UiKit.INK_SOFT);
+        }
+    }
+
+    private void submitTypedCommand() {
+        String typed = typeInput.getText().toString().trim();
+        if (typed.isEmpty()) return;
+        cancelSpokenReply();
+        stopActiveMicSilently();
+        suppressTypeCancel = true;
+        typeInput.setText("");
+        suppressTypeCancel = false;
+        processUtterance(typed, DialogueEngine.Source.TYPED, false);
+    }
+
+    private TextView sessionText(int size, int color) {
+        TextView label = new TextView(this);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        label.setTextColor(color);
+        label.setGravity(Gravity.CENTER);
+        label.setShadowLayer(UiKit.dp(this, 3), 0, UiKit.dp(this, 1), Color.BLACK);
+        return label;
+    }
+
+    private LinearLayout.LayoutParams square(int dp) {
+        int size = UiKit.dp(this, dp);
+        return new LinearLayout.LayoutParams(size, size);
+    }
+
+    private void addControl(LinearLayout row, View control, int size) {
+        LinearLayout.LayoutParams params = square(size);
+        params.setMargins(UiKit.dp(this, 12), 0, UiKit.dp(this, 12), 0);
+        row.addView(control, params);
+    }
+
+    private void showReply(String message) {
+        replyView.setText(message);
+        replyView.setVisibility(TextUtils.isEmpty(message) ? View.GONE : View.VISIBLE);
+        dialogueScroll.post(() -> dialogueScroll.scrollTo(0, dialogueScroll.getChildAt(0).getHeight()));
     }
 
     private FrameLayout buildReviewOverlay() {
@@ -660,7 +682,7 @@ public final class AssistantActivity extends Activity {
         if (coverLocationId != null) return;
         if (!voiceController.isReady()) {
             setStatusLabel("Typed only", UiKit.INK_MUTED);
-            replyView.setText(voiceController.getReadinessDetail());
+            showReply("Voice is unavailable. You can type a command.");
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -673,7 +695,7 @@ public final class AssistantActivity extends Activity {
     }
 
     private void startListeningTurn() {
-        if (!foreground || typedOnlyMode || isFinishing() || closingViaFarewell || awaitingPermission
+        if (!foreground || typedOnlyMode || keyboardOpen || isFinishing() || closingViaFarewell || awaitingPermission
                 || reviewOverlay.getVisibility() == View.VISIBLE
                 || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return;
         if (ttsSpeaking) return;
@@ -686,7 +708,7 @@ public final class AssistantActivity extends Activity {
                 micListening = false;
                 setOrbInactive();
                 setStatusLabel("Preparing voice…", UiKit.INK_SOFT);
-                showCompactVoicePhase("Preparing voice…", "", true);
+                showCompactVoicePhase("Preparing voice…", "");
             }
 
             @Override
@@ -694,8 +716,7 @@ public final class AssistantActivity extends Activity {
                 if (generation != activeVoiceGeneration) return;
                 micListening = true;
                 setStatusLabel("Listening", UiKit.EMBER);
-                if (micButton != null) micButton.setText("Done");
-                showCompactVoicePhase("Listening…", "", false);
+                showCompactVoicePhase("Listening…", "");
                 if (audioOrbView != null) audioOrbView.setListening(true);
             }
 
@@ -709,7 +730,7 @@ public final class AssistantActivity extends Activity {
             public void onPartial(int generation, String partial) {
                 if (generation != activeVoiceGeneration) return;
                 // Quiet single-line live preview by mic; never executes, saves, or overrides manual edit.
-                showCompactVoicePhase("Listening", partial, false);
+                showCompactVoicePhase("Listening", partial);
             }
 
             @Override
@@ -719,26 +740,34 @@ public final class AssistantActivity extends Activity {
                 setOrbInactive();
                 setStatusLabel("Transcribing…", UiKit.INK_SOFT);
                 String keptPartial = livePartialLine == null ? "" : livePartialLine.getText().toString();
-                showCompactVoicePhase("Transcribing…", keptPartial, true);
-                if (micButton != null) micButton.setText("Speak");
+                showCompactVoicePhase("Transcribing…", keptPartial);
             }
 
             @Override
             public void onResult(int generation, String text, NativeVoiceController.TurnTiming timing) {
+                handleVoiceResult(generation, text, text, timing);
+            }
+
+            @Override
+            public void onResultWithSuggestion(int generation, String topText, String suggestion,
+                    NativeVoiceController.TurnTiming timing) {
+                String editable = suggestion == null || suggestion.trim().isEmpty() ? topText : suggestion;
+                handleVoiceResult(generation, topText, editable, timing);
+            }
+
+            private void handleVoiceResult(int generation, String text, String editable,
+                    NativeVoiceController.TurnTiming timing) {
                 if (generation != activeVoiceGeneration) return;
                 micListening = false;
                 setOrbInactive();
                 clearLiveVoiceRow();
-                if (micButton != null) micButton.setText("Speak");
                 setStatusLabel("Ready", UiKit.READY_GREEN);
-                transcriptView.setText("Heard: \"" + text + "\"");
-                transcriptView.setVisibility(View.VISIBLE);
 
-                // Retain editable final transcript without triggering manual-edit cancel.
+                // Suggestions prefill the editor. The original transcript drives voice confirmation.
                 if (typeInput != null) {
                     suppressTypeCancel = true;
-                    typeInput.setText(text);
-                    typeInput.setSelection(text.length());
+                    typeInput.setText(editable);
+                    typeInput.setSelection(editable.length());
                     suppressTypeCancel = false;
                 }
 
@@ -770,12 +799,11 @@ public final class AssistantActivity extends Activity {
                 micListening = false;
                 setOrbInactive();
                 clearLiveVoiceRow();
-                if (micButton != null) micButton.setText("Speak");
                 setStatusLabel("Stopped", UiKit.INK_MUTED);
                 if (dialogueState.recallResult == null
                         && dialogueState.phase != DialogueEngine.Phase.ANSWERED
                         && dialogueState.phase != DialogueEngine.Phase.FOLLOWUP) {
-                    replyView.setText(detail);
+                    showReply("I didn’t catch that. Try again or type.");
                 }
             }
 
@@ -785,7 +813,6 @@ public final class AssistantActivity extends Activity {
                 micListening = false;
                 setOrbInactive();
                 clearLiveVoiceRow();
-                if (micButton != null) micButton.setText("Speak");
                 setStatusLabel("Stopped", UiKit.INK_MUTED);
             }
         });
@@ -872,25 +899,16 @@ public final class AssistantActivity extends Activity {
 
             attachedPhoto = null; // Ownership transferred to DB
             AssistantPrefs.setActivePlaceId(this, saved.id, nowMs);
-            String fullPath = repository.loadSnapshot().locationPath(saved.id);
-            String spokenPath = fullPath.replace(" → ", " in ");
-            String msg = reusedExisting
-                    ? "Selected existing place \"" + fullPath + "\" (Here · " + saved.name + ")."
-                    : (prop.parentPath == null
-                            ? "Saved place \"" + saved.name + "\" (Here · " + saved.name + ")."
-                            : "Saved \"" + saved.name + "\" inside " + prop.parentPath + ".");
-            String spoken = reusedExisting
-                    ? "Here is " + spokenPath + "."
-                    : "Saved " + spokenPath + ".";
-
+            String msg = reusedExisting ? "You’re at " + saved.name + "."
+                    : "I’ll remember this as " + saved.name + ".";
             DialogueEngine.Transition done = DialogueEngine.commitSucceeded(
-                    dialogueState, msg, spoken, saved.id, nowMs);
+                    dialogueState, msg, msg, saved.id, nowMs);
             dialogueState = done.state;
             if (activePlaceBtn != null) activePlaceBtn.setText(formatActivePlaceLabel());
             renderDialogueState();
             speakReply(done.effect.speakText, done.effect.listenAfter, done.effect.turnId);
         } catch (Exception err) {
-            replyView.setText(err.getMessage() == null ? "Could not save place." : err.getMessage());
+            showReply("Couldn’t save that place. Try again.");
         }
     }
 
@@ -905,8 +923,8 @@ public final class AssistantActivity extends Activity {
                     "command",
                     prop.photo);
             attachedPhoto = null; // Ownership transferred to DB
-            String msg = "Saved " + prop.objectName + " at " + prop.locationPath + ".";
-            String spoken = "Saved " + prop.objectName + " at " + prop.locationPath.replace(" → ", " in ") + ".";
+            String msg = "Saved your " + prop.objectName + " at " + prop.locationPath + ".";
+            String spoken = msg.replace(" → ", ", ");
             DialogueEngine.Transition done = DialogueEngine.commitSucceeded(
                     dialogueState, msg, spoken, null, System.currentTimeMillis());
             dialogueState = done.state;
@@ -914,7 +932,7 @@ public final class AssistantActivity extends Activity {
             renderDialogueState();
             speakReply(done.effect.speakText, done.effect.listenAfter, done.effect.turnId);
         } catch (Exception err) {
-            replyView.setText(err.getMessage() == null ? "Could not save placement." : err.getMessage());
+            showReply("Couldn’t save that location. Try again.");
         }
     }
 
@@ -923,7 +941,33 @@ public final class AssistantActivity extends Activity {
             dialogueState = DialogueEngine.markTtsFinished(dialogueState, System.currentTimeMillis(), 0L);
             return;
         }
-        if (AssistantPrefs.isMuted(this) || !ttsManager.isReady() || text == null || text.trim().isEmpty()) {
+        clearDeferredReply();
+        if (ttsManager.isInitializing() && !AssistantPrefs.isMuted(this)) {
+            deferredReply = () -> {
+                clearDeferredReply();
+                if (foreground && !isFinishing() && dialogueState.turnId == turnId) {
+                    playReply(text, listenAfter, turnId);
+                }
+            };
+            mainHandler.postDelayed(deferredReply, 1400L);
+            return;
+        }
+        playReply(text, listenAfter, turnId);
+    }
+
+    private void playReply(String text, boolean listenAfter, int turnId) {
+        AudioManager audio = getSystemService(AudioManager.class);
+        boolean muted = AssistantPrefs.isMuted(this);
+        boolean volumeOff = audio != null && audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0;
+        if (muted || volumeOff || !ttsManager.isReady() || text == null || text.trim().isEmpty()) {
+            if (muted) {
+                Log.i("MementoTts", "muted");
+            } else if (volumeOff) {
+                Log.i("MementoTts", "muted_media");
+                showVoiceNotice("Turn up media volume to hear " + dialogueState.wakeName + ".");
+            } else if (!ttsManager.isReady()) {
+                showVoiceNotice("Offline voice is unavailable. The reply is on screen.");
+            }
             dialogueState = DialogueEngine.markTtsFinished(dialogueState, System.currentTimeMillis(), 50L);
             if (listenAfter && voiceController.isReady()
                     && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -937,6 +981,42 @@ public final class AssistantActivity extends Activity {
         speakingId = UUID.randomUUID().toString();
         ttsSpeaking = true;
         ttsManager.speak(text, speakingId);
+        playbackTimeout = () -> {
+            Log.i("MementoTts", "error_timeout");
+            showVoiceNotice(dialogueState.wakeName + " couldn’t speak. The reply is on screen.");
+            ttsManager.stop();
+        };
+        // Release the turn even if the speech engine never returns a callback.
+        mainHandler.postDelayed(playbackTimeout, 12000L);
+    }
+
+    private void showVoiceNotice(String notice) {
+        Toast.makeText(this, notice, Toast.LENGTH_SHORT).show();
+    }
+
+    private void clearDeferredReply() {
+        if (deferredReply == null) return;
+        mainHandler.removeCallbacks(deferredReply);
+        deferredReply = null;
+    }
+
+    private void clearPlaybackTimeout() {
+        if (playbackTimeout == null) return;
+        mainHandler.removeCallbacks(playbackTimeout);
+        playbackTimeout = null;
+    }
+
+    private void cancelSpokenReply() {
+        clearDeferredReply();
+        clearPlaybackTimeout();
+        pendingListenTurnId = -1;
+        pendingListenAfterTts = false;
+        speakingId = null;
+        if (ttsSpeaking) {
+            ttsSpeaking = false;
+            ttsManager.stop();
+            dialogueState = DialogueEngine.markTtsFinished(dialogueState, System.currentTimeMillis(), 0L);
+        }
     }
 
     private void scheduleFollowUp(int turnId, long delayMs) {
@@ -949,34 +1029,42 @@ public final class AssistantActivity extends Activity {
     }
 
     private void pauseVoiceForTyping() {
-        pendingListenTurnId = -1;
-        pendingListenAfterTts = false;
+        cancelSpokenReply();
         if (micListening || activeVoiceGeneration > 0) stopActiveMicSilently();
-        if (ttsSpeaking) {
-            ttsManager.stop();
-        }
         setStatusLabel("Typing", UiKit.INK_SOFT);
     }
 
     private void renderDialogueState() {
-        replyView.setText(dialogueState.message);
+        showReply(dialogueState.message);
         dynamicActionBox.removeAllViews();
 
-        // Recall photo context (only if real user-confirmed photo exists)
+        MemoryModels.PlacementRecord placement = dialogueState.recallResult == null
+                ? null : dialogueState.recallResult.placement;
+        recallTimeView.setVisibility(View.GONE);
         recallPhotoView.setVisibility(View.GONE);
-        if (dialogueState.recallResult != null
-                && dialogueState.recallResult.placement != null
-                && dialogueState.recallResult.placement.photo != null) {
-            Bitmap bmp = repository.getPhotoStore().decodeBitmap(dialogueState.recallResult.placement.photo.fileName);
-            if (bmp != null) {
-                recallPhotoView.setImageBitmap(bmp);
-                recallPhotoView.setVisibility(View.VISIBLE);
-                TextView caption = UiKit.muted(
-                        this,
-                        "User-confirmed photo from "
-                                + UiKit.formatTimestamp(dialogueState.recallResult.placement.photo.capturedAt)
-                                + " (not a live check)");
-                dynamicActionBox.addView(caption, UiKit.matchWrap(4, this));
+        recallPhotoView.setImageDrawable(null);
+        replyView.setOnClickListener(null);
+        replyView.setClickable(placement != null);
+        replyView.setFocusable(placement != null);
+        if (placement != null) {
+            String timestamp = UiKit.friendlyTime(placement.recordedAt);
+            if (!TextUtils.isEmpty(timestamp)) {
+                recallTimeView.setText(timestamp);
+                recallTimeView.setVisibility(View.VISIBLE);
+            }
+            replyView.setOnClickListener(v -> {
+                cancelSpokenReply();
+                stopActiveMicSilently();
+                Intent intent = new Intent(this, LibraryActivity.class);
+                intent.putExtra("open_object_id", placement.objectId);
+                startActivity(intent);
+            });
+            if (placement.photo != null) {
+                Bitmap bitmap = repository.getPhotoStore().decodeBitmap(placement.photo.fileName);
+                if (bitmap != null) {
+                    recallPhotoView.setImageBitmap(bitmap);
+                    recallPhotoView.setVisibility(View.VISIBLE);
+                }
             }
         }
 
@@ -1050,10 +1138,10 @@ public final class AssistantActivity extends Activity {
     private String formatActivePlaceLabel() {
         MemoryModels.MemorySnapshot snap = repository.loadSnapshot();
         if (dialogueState == null || !DialogueEngine.isActivePlaceValid(dialogueState, snap, System.currentTimeMillis())) {
-            return "Here · None (won't guess)";
+            return "Choose place";
         }
         String path = snap.locationPath(dialogueState.activePlaceId);
-        return path.isEmpty() ? "Here · None (won't guess)" : "Here · " + path;
+        return path.isEmpty() ? "Choose place" : path;
     }
 
     private void toggleCamera() {
@@ -1069,16 +1157,15 @@ public final class AssistantActivity extends Activity {
         boolean nextMuted = !AssistantPrefs.isMuted(this);
         AssistantPrefs.setMuted(this, nextMuted);
         if (nextMuted) {
-            pendingListenAfterTts = false;
-            ttsManager.stop();
+            boolean shouldContinue = pendingListenAfterTts || deferredReply != null;
+            cancelSpokenReply();
+            if (shouldContinue) scheduleFollowUp(dialogueState.turnId, 200L);
         }
-        muteBtn.setText(nextMuted ? "Unmute" : "Mute");
     }
 
     private void stopAndAbandon() {
-        pendingListenAfterTts = false;
+        cancelSpokenReply();
         stopActiveMicSilently();
-        if (ttsSpeaking) ttsManager.stop();
         if (attachedPhoto != null) {
             repository.getPhotoStore().deleteQuietly(attachedPhoto.fileName);
             attachedPhoto = null;
@@ -1094,46 +1181,25 @@ public final class AssistantActivity extends Activity {
         clearLiveVoiceRow();
         voiceController.cancelImmediatelySilently();
         activeVoiceGeneration = 0;
-        if (micButton != null) micButton.setText("Speak");
     }
 
-    private void showCompactVoicePhase(String phaseLabel, String partialText, boolean loading) {
-        if (liveVoiceRow == null) return;
-        boolean reducedMotion = Settings.Global.getFloat(
-                getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
-        liveVoiceRow.setVisibility(View.VISIBLE);
-        if (voiceSpinner != null) {
-            voiceSpinner.setVisibility(loading && !reducedMotion ? View.VISIBLE : View.GONE);
-        }
-        if (voiceReducedDots != null) {
-            voiceReducedDots.setVisibility(loading && reducedMotion ? View.VISIBLE : View.GONE);
-        }
-        if (voicePhaseText != null) {
-            String nextPhase = phaseLabel == null ? "" : phaseLabel;
-            if (!nextPhase.equals(voicePhaseText.getText().toString())) {
-                voicePhaseText.setText(nextPhase);
-            }
-        }
-        if (livePartialLine != null) {
-            String preview = partialText == null ? "" : partialText.trim();
-            livePartialLine.setText(preview);
-            livePartialLine.setVisibility(preview.isEmpty() ? View.GONE : View.VISIBLE);
-        }
+    private void showCompactVoicePhase(String phaseLabel, String partialText) {
+        if (liveVoiceRow == null || keyboardOpen) return;
+        setStatusLabel(phaseLabel, UiKit.INK_SOFT);
+        String preview = partialText == null ? "" : partialText.trim();
+        livePartialLine.setText(preview);
+        livePartialLine.setVisibility(preview.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void clearLiveVoiceRow() {
-        if (liveVoiceRow == null) return;
-        liveVoiceRow.setVisibility(View.GONE);
-        if (voiceSpinner != null) voiceSpinner.setVisibility(View.GONE);
-        if (voiceReducedDots != null) voiceReducedDots.setVisibility(View.GONE);
-        if (voicePhaseText != null) voicePhaseText.setText("");
-        if (livePartialLine != null) livePartialLine.setText("");
+        if (livePartialLine == null) return;
+        livePartialLine.setText("");
+        livePartialLine.setVisibility(View.GONE);
     }
 
     private void closeSessionCleanly() {
-        pendingListenAfterTts = false;
+        cancelSpokenReply();
         stopActiveMicSilently();
-        if (ttsManager != null) ttsManager.stop();
         cameraController.stop();
         discardReviewPhoto();
         if (attachedPhoto != null) {
@@ -1150,9 +1216,32 @@ public final class AssistantActivity extends Activity {
     }
 
     private void setStatusLabel(String text, int color) {
-        if (statusBadge != null) {
-            statusBadge.setText(text);
-            statusBadge.setTextColor(color);
+        if (statusBadge == null) return;
+        String label;
+        switch (text) {
+            case "Listening":
+            case "Listening…":
+                label = "Listening";
+                break;
+            case "Preparing voice…":
+                label = "Getting ready";
+                break;
+            case "Transcribing…":
+                label = "Transcribing";
+                break;
+            case "Speaking":
+                label = "Speaking";
+                break;
+            case "Mic denied":
+            case "Typed only":
+                label = "Type a command";
+                break;
+            default:
+                label = coverLocationId == null ? "Tap to speak" : "";
+        }
+        if (!label.contentEquals(statusBadge.getText())) statusBadge.setText(label);
+        if (audioOrbView != null) {
+            audioOrbView.setContentDescription(micListening ? "Finish listening" : "Start listening");
         }
     }
 
@@ -1168,7 +1257,6 @@ public final class AssistantActivity extends Activity {
             } else {
                 cameraWanted = false;
                 cameraOffCurtain.setVisibility(View.VISIBLE);
-                cameraToggleBtn.setText("Camera on");
                 setStatusLabel("Camera off", UiKit.INK_MUTED);
                 if (coverLocationId != null) {
                     Toast.makeText(this, "Camera permission denied. No cover photo was saved.", Toast.LENGTH_LONG).show();
@@ -1185,7 +1273,7 @@ public final class AssistantActivity extends Activity {
                 startListeningTurn();
             } else {
                 setStatusLabel("Mic denied", UiKit.INK_MUTED);
-                replyView.setText("Microphone permission was denied. Camera and typed commands still work.");
+                showReply("Allow microphone access to speak, or type a command.");
             }
         }
     }
@@ -1193,13 +1281,9 @@ public final class AssistantActivity extends Activity {
     @Override
     protected void onStop() {
         foreground = false;
-        pendingListenTurnId = -1;
-        speakingId = null;
-        ttsSpeaking = false;
+        cancelSpokenReply();
         if (cameraController != null && !awaitingPermission) {
-            pendingListenAfterTts = false;
             stopActiveMicSilently();
-            if (ttsManager != null) ttsManager.stop();
             cameraController.stop();
             notifyWakeService(MementoWakeService.ACTION_RESUME_AFTER_FOREGROUND);
         }
@@ -1234,6 +1318,10 @@ public final class AssistantActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (keyboardOpen && !typedOnlyMode) {
+            showKeyboard(false);
+            return;
+        }
         if (reviewOverlay != null && reviewOverlay.getVisibility() == View.VISIBLE) {
             discardReviewPhoto();
             reviewOverlay.setVisibility(View.GONE);

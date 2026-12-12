@@ -10,7 +10,7 @@ android {
         applicationId 'com.memento.local'
         minSdk 26
         targetSdk 34
-        versionCode 4
+        versionCode 5
         versionName '2.0.1'
         ndk {
             // Target phone is ARM64 (Samsung SM-A576B).

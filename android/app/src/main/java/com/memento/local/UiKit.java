@@ -13,7 +13,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
@@ -184,6 +186,23 @@ public final class UiKit {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(ctx, topMarginDp);
         return lp;
+    }
+
+    public static String friendlyTime(String iso) {
+        if (iso == null || iso.trim().isEmpty()) return "";
+        ZoneId zone = ZoneId.systemDefault();
+        try {
+            ZonedDateTime saved = Instant.parse(iso.trim()).atZone(zone);
+            LocalDate date = saved.toLocalDate();
+            LocalDate today = LocalDate.now(zone);
+            String day = date.equals(today) ? "Today"
+                    : date.equals(today.minusDays(1)) ? "Yesterday"
+                    : saved.format(DateTimeFormatter.ofPattern(
+                            today.getYear() == date.getYear() ? "d MMM" : "d MMM yyyy", Locale.ENGLISH));
+            return day + " at " + saved.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH));
+        } catch (java.time.DateTimeException invalidSavedDate) {
+            return "";
+        }
     }
 
     public static String formatTimestamp(String iso) {
