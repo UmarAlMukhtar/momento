@@ -8,8 +8,8 @@ The page and the app share one identity but have different jobs. `/` is a deskto
 
 | Reference | What was used | What was not carried over |
 | --- | --- | --- |
-| [Caro handheld shot](https://cdn.dribbble.com/userupload/45015994/file/f22063180be4083376fc783b2fb69c64.png) | Warm near-black stage, one large phone with a thin dark bezel and side buttons, full-bleed natural scene, sparse off-white type, translucent controls, a small ember accent | No Caro asset, wildlife copy, logo or exact layout |
-| [Caro live camera](https://cdn.dribbble.com/userupload/45015991/file/af8fe98a7aaf6132bc40308784f9ae48.png) | Central full-bleed image, dark vignette, restrained circular/pill controls, small date/location microcopy, ember record marker | No fake detection, recording badge or live-camera claim |
+| [Caro three-screen board](https://cdn.dribbble.com/userupload/45015994/file/f22063180be4083376fc783b2fb69c64.png) | Three-screen composition showing the central live camera, restrained controls and dated archive rhythm | No Caro asset, wildlife copy, logo or exact layout |
+| [Caro handheld shot](https://cdn.dribbble.com/userupload/45015991/file/af8fe98a7aaf6132bc40308784f9ae48.png) | Warm near-black stage, one large phone with a thin dark bezel and side buttons, full-bleed natural scene, sparse off-white type, translucent controls, a small ember accent | No fake detection, recording badge or live-camera claim |
 | [Caro archive](https://cdn.dribbble.com/userupload/45015993/file/3defb71ae42bc7d9efa401ae0a743861.png) | Date-organised history, dark cards and image thumbnails, motion-calendar rhythm | No wildlife archive, map or fabricated thumbnails |
 | [Nikon gallery](https://cdn.dribbble.com/userupload/33881298/file/original-fd397263e7b78910b8ff67a3404b4493.png) | Media-first gallery and rounded dark/light frames as a secondary reference | No camera-brand chrome or remote-control model |
 | [Gemini Live](https://support.google.com/gemini/answer/15274899) | Independent, explicit media controls; stop when leaving | No always-on assistant or cloud media path |
@@ -40,10 +40,11 @@ There is no cobalt or porcelain left in the product. Warm utility class names su
 | `paper-raised` | `#221C17` | Cards, dialogs, raised controls |
 | `paper-sunken` | `#100D0B` | Inputs, quiet wells |
 | `paper-line` | `#3A3128` | Borders and dividers |
+| `paper-field` | `#7A6958` | Interactive input outlines |
 | `ink` | `#F4EFE6` | Primary text |
 | `ink-soft` | `#D8CFC1` | Secondary copy |
 | `ink-muted` | `#A99E8F` | Help, metadata |
-| `ink-faint` | `#81766A` | Placeholder and quiet counts |
+| `ink-faint` | `#95887B` | Placeholder and quiet counts |
 | `teal` (ember) | `#D47443` | Primary actions, focus companion, active accent |
 | `teal-deep` (bright ember) | `#F0A06D` | Active tab text, links, hover |
 | `teal-soft` | `#35251C` | Selected tab pill, ember callouts |
@@ -57,8 +58,15 @@ Primary button label is `#1B120D` on ember, not white. Measured contrast:
 | `#F4EFE6` on `#171310` | 16.13:1 |
 | `#D8CFC1` on `#171310` | 11.97:1 |
 | `#A99E8F` on `#171310` | 7.01:1 |
+| `#95887B` on `#221C17` | 4.88:1 |
+| `#95887B` on `#171310` | 5.35:1 |
+| `#95887B` on `#100D0B` | 5.61:1 |
+| `#7A6958` input outline on `#221C17` | 3.20:1 |
+| `#7A6958` input outline on `#100D0B` | 3.68:1 |
 | `#1B120D` on `#D47443` | 5.60:1 |
 | `#F0A06D` focus on `#171310` | 8.75:1 |
+
+Interactive text inputs and selects use the warm `#7A6958` outline rather than the decorative `#3A3128` divider, measuring 3.20:1 against a raised card and 3.68:1 against a sunken field. Focus switches the border to ember `#D47443` (6.38:1 against the field surround) and adds a four-pixel translucent ring, so focus remains distinct from the resting outline.
 
 Typography uses local Avenir/Helvetica-class system sans only. Display headings are tightly tracked; body copy stays at comfortable line height. The layout uses a 4/8 px rhythm and 44 px minimum interactive targets.
 

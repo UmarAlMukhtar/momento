@@ -7,11 +7,14 @@
  * evidence of real speech recognition.
  *
  * Run: BASE_URL=http://127.0.0.1:4173 node scripts/voice-acceptance.mjs
+ * Optional STATIC_URL (defaults to BASE_URL) points V14/V15 at a separately
+ * served, no-voice host.
  */
 import { chromium } from "playwright-core";
 import { mkdirSync } from "node:fs";
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:4173";
+const STATIC = process.env.STATIC_URL ?? BASE;
 const SHOTS = "screenshots";
 mkdirSync(SHOTS, { recursive: true });
 
@@ -101,6 +104,7 @@ try {
   await page.goto(`${BASE}/app/teach`);
   await page.getByLabel("What is this place called?").fill("Bedroom");
   await page.getByRole("button", { name: "Add this place" }).click();
+  await page.getByRole("link", { name: "Bedroom", exact: true }).waitFor();
   await page.getByLabel("What is this place called?").fill("Study Table");
   await page.getByRole("button", { name: "Add this place" }).click();
   await page.getByRole("link", { name: "Study Table", exact: true }).waitFor();
@@ -276,7 +280,7 @@ try {
   // No runner: this is the actual hosted/static fallback, not a mocked error.
   const unavailableContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const unavailablePage = await unavailableContext.newPage();
-  await unavailablePage.goto(`${BASE}/app/command`);
+  await unavailablePage.goto(`${STATIC}/app/command`);
   await unavailablePage.getByText(/The local voice runner is not available here/).waitFor();
   record(
     "V14. Missing local runner leaves typed commands usable",

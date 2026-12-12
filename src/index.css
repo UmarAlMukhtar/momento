@@ -103,7 +103,7 @@
   }
 
   .input {
-    @apply min-h-12 w-full rounded-xl border border-paper-line bg-paper-sunken px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-teal focus:outline-none focus:ring-4 focus:ring-teal/15;
+    @apply min-h-12 w-full rounded-xl border border-paper-field bg-paper-sunken px-4 py-3 text-base text-ink placeholder:text-ink-faint focus:border-teal focus:outline-none focus:ring-4 focus:ring-teal/15;
   }
 
   .input-error {

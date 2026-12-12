@@ -12,12 +12,13 @@ export default {
           raised: "#221C17",
           sunken: "#100D0B",
           line: "#3A3128",
+          field: "#7A6958",
         },
         ink: {
           DEFAULT: "#F4EFE6",
           soft: "#D8CFC1",
           muted: "#A99E8F",
-          faint: "#81766A",
+          faint: "#95887B",
         },
         teal: {
           DEFAULT: "#D47443",
