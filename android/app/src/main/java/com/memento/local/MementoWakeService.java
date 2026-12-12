@@ -600,7 +600,8 @@ public final class MementoWakeService extends Service {
                 if (OfflineTtsManager.isTtsEchoSuppressed()) {
                     if (early != null) break;
                     if (speechActive) {
-                        wakeRecognizer.reset();
+                        closeQuietly(wakeRecognizer);
+                        wakeRecognizer = null;
                         speechActive = false;
                         rejectedNonWake = false;
                         leadingWakeJson = null;
@@ -625,7 +626,12 @@ public final class MementoWakeService extends Service {
                         earlyProbeTried = false;
                         speechFrames = 0;
                         silentFrames = 0;
-                        wakeRecognizer.reset();
+                        // Wake word timestamps must start with this utterance's PCM. Resetting
+                        // a reused recognizer can preserve its earlier input time offset.
+                        if (wakeRecognizer == null) {
+                            wakeRecognizer = new Recognizer(voskModel, (float) SAMPLE_RATE, grammarJson);
+                            wakeRecognizer.setWords(true);
+                        }
                         ramBuffer.clearUtteranceAndZero();
                         short[] preRollAudio = ramBuffer.flushPreRollIntoUtterance();
                         if (preRollAudio.length > 0) {
@@ -713,7 +719,8 @@ public final class MementoWakeService extends Service {
 
                 // Non-wake utterance: zero RAM buffer and reset immediately.
                 ramBuffer.clearUtteranceAndZero();
-                wakeRecognizer.reset();
+                closeQuietly(wakeRecognizer);
+                wakeRecognizer = null;
                 speechActive = false;
                 rejectedNonWake = false;
                 leadingWakeJson = null;

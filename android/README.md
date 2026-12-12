@@ -7,7 +7,7 @@ The Android app uses native Java views, Camera2 for optional stills, and SQLite 
 | Requirement | Value |
 | --- | --- |
 | Application ID | `com.memento.local` |
-| Version | `2.0.7` (version code 11) |
+| Version | `2.0.8` (version code 12) |
 | Minimum Android | Android 8.0 (API 26) |
 | Compile and target SDK | API 34 |
 | APK architecture | ARM64 (`arm64-v8a`) |
@@ -60,5 +60,7 @@ Voice interruption is experimental. In an unlocked voice session, say “Nova”
 With wake listening enabled, Memento can open the viewfinder directly from its own unlocked home screen. For hands-free opening outside Memento, turn on **Enable hands-free wake** and use **Settings → Choose Android assistant** to make Memento the system assistant. Android may show a wake notification you can tap if it cannot start an assistant session directly. A locked device requires normal Android unlock before accessing the camera or memories. Cross-app and lock-screen wake are experimental, and the full spoken flow still needs a live handset check.
 
 If the phone is already unlocked and both camera and microphone access are allowed, a clear “Hey Nova” can open the viewfinder while the wake listener finishes verifying the same phrase offline. The mic passes from the wake listener to the voice session once. Other wake names and uncertain matches use regular verification. Measure wake-to-camera time from the end of the phrase to the first fresh camera frame.
+
+To check the handoff after background speech, let the listener reject an unrelated phrase. Say “Hey Nova,” pause briefly, then ask “Where are my keys?” Check that you get one answer. The wake recognizer starts a fresh timing window for each phrase so the previous audio cannot shift where the command begins.
 
 See the [third-party notices](../THIRD_PARTY_NOTICES.md) for the bundled speech model and libraries.
