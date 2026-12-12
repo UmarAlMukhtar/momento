@@ -7,7 +7,7 @@ The Android app uses native Java views, Camera2 for optional stills, and SQLite 
 | Requirement | Value |
 | --- | --- |
 | Application ID | `com.memento.local` |
-| Version | `2.0.4` (version code 8) |
+| Version | `2.0.6` (version code 10) |
 | Minimum Android | Android 8.0 (API 26) |
 | Compile and target SDK | API 34 |
 | APK architecture | ARM64 (`arm64-v8a`) |
@@ -31,6 +31,8 @@ Use `adb install -r` to update an existing installation with the same applicatio
 
 The app keeps memory records and any approved photos in app-private storage. The manifest has no Internet permission and disables OS backup. A consent-gated import is offered when the app detects the earlier Android wrapper's local WebView database. The browser companion has its own library.
 
+Confirmed places, item locations, approved photos, and placement history persist across sessions. The 10-minute safeguard applies only to using the last confirmed place for a new command like “Keys here.” After that, name or select a place again when needed. Saved records remain available for recall.
+
 Visual matching stores numerical descriptions on the device without saving the camera frames used to create them. Deleting a place removes its descriptions. Exports omit these descriptions.
 
 ## Try the demo on a phone
@@ -49,8 +51,12 @@ Open the place dropdown at the top of the viewfinder. The checkmark shows your c
 
 Use **Talk to Nova** to start a voice session manually or **Type** to run the same commands with the keyboard. Restart the app and check that the placement still appears in the memory library.
 
+You can give as many commands as you like in one session. The microphone may stop after silence. Tap the globe to start listening again.
+
+Voice interruption is experimental. In an unlocked voice session, say “Nova” by itself early in the reply, then wait for **Listening**. If speaker playback masks your voice, tap the globe instead. Interrupting by name stops the reply and discards any unanswered follow-up question. Memento ignores commands spoken over the reply, so ask again once **Listening** appears. During a reply, the mic listens locally only for the chosen name. Interruption pauses when the reply contains that name and is unavailable in typing-only sessions.
+
 ## Assistant integration status
 
-With wake listening enabled, Memento can open the viewfinder directly from its own unlocked home screen. To try wake from another app, use **Settings → Choose Android assistant**. Android may show a wake notification you can tap if it cannot start an assistant session directly. A locked device requires normal Android unlock before accessing the camera or memories. Cross-app and lock-screen wake are experimental, and the full spoken flow still needs a live handset check.
+With wake listening enabled, Memento can open the viewfinder directly from its own unlocked home screen. For hands-free opening outside Memento, turn on **Enable hands-free wake** and use **Settings → Choose Android assistant** to make Memento the system assistant. Android may show a wake notification you can tap if it cannot start an assistant session directly. A locked device requires normal Android unlock before accessing the camera or memories. Cross-app and lock-screen wake are experimental, and the full spoken flow still needs a live handset check.
 
 See the [third-party notices](../THIRD_PARTY_NOTICES.md) for the bundled speech model and libraries.
