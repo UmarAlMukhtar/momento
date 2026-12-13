@@ -7,7 +7,7 @@ The Android app uses native Java views, Camera2 for optional stills, and SQLite 
 | Requirement | Value |
 | --- | --- |
 | Application ID | `com.memento.local` |
-| Version | `2.0.8` (version code 12) |
+| Version | `2.0.9` (version code 13) |
 | Minimum Android | Android 8.0 (API 26) |
 | Compile and target SDK | API 34 |
 | APK architecture | ARM64 (`arm64-v8a`) |

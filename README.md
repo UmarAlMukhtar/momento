@@ -2,7 +2,7 @@
 
 Memento helps you remember where you left everyday objects. Use voice or text to teach **Nova** a place, save an item there, and ask about it later. Built for TechX CogniCraft 2026.
 
-[Download the Android preview](https://github.com/UmarAlMukhtar/momento/releases/download/v2.0.4-preview.1/Memento-Android-2.0.4.apk) · [Release notes and checksum](https://github.com/UmarAlMukhtar/momento/releases/tag/v2.0.4-preview.1) · [Memento website](https://memento-nvhrjt3g.manus.space)
+[Download the Android preview](https://github.com/UmarAlMukhtar/momento/releases/download/v2.0.9-preview.1/Memento-Android-2.0.9.apk) · [Release notes and checksum](https://github.com/UmarAlMukhtar/momento/releases/tag/v2.0.9-preview.1) · [Memento website](https://memento-nvhrjt3g.manus.space)
 
 ![Demo preview showing keys on a study table and the time of the saved placement](screenshots/memento-preview.jpg)
 
@@ -10,7 +10,7 @@ Memento helps you remember where you left everyday objects. Use voice or text to
 
 On first launch, keep **Nova** or choose your own assistant name. Set up the camera and microphone if you want a voice session with a viewfinder. To open sessions by voice, tap **Enable hands-free wake** and allow notifications when Android asks. You can also choose **Continue with typing**.
 
-With hands-free wake enabled, start each step by saying “Hey Nova” from the unlocked Memento home screen. Wait for the session to open, then say the command. Let Nova respond, then say “OK, bye Nova” to close the session.
+With hands-free wake enabled, start each step by saying “Hey Nova” from the unlocked Memento home screen. Wait for the viewfinder to show **Listening**, then say the command. Let Nova respond, then say “OK, bye Nova” to close the session.
 
 | Step | What you say | What Nova does |
 | --- | --- | --- |
@@ -22,13 +22,17 @@ Teach the same place from a second angle to help Nova recognize both views. Visu
 
 Say “yes” to confirm a correct suggestion, or “no” or “I don't know” to cancel. You can also choose a place in the viewfinder or name it directly, as in “I left my keys on my chair.” Tap a recall answer to see the full record.
 
-If you move the keys, tell Nova their new location. Earlier placements stay in the history. When no record exists, Memento tells you it has no saved location.
+Confirmed places, item locations, approved photos, and placement history stay available across sessions. If you move the keys, tell Nova their new location. When no record exists, Memento tells you it has no saved location.
 
 ## Android
 
 The native Android app uses Java, Camera2, and SQLite. You can recall items by name or alias and inspect or delete saved memories.
 
-**Preview status.** Use the unlocked Memento home screen for the voice demo. **Talk to Nova** and **Type** are available if wake is disabled. Wake from another app or the lock screen depends on Android's assistant integration. The full spoken flow still needs a live handset check. See the [Android build guide](android/README.md).
+Use **Talk to Nova** or **Type** to start a session manually. You can give as many commands as you like in one session. If silence stops the mic, tap the globe to resume. To try the experimental voice interruption, say “Nova” by itself during a reply and wait for **Listening** before giving the next command.
+
+For hands-free opening from other apps, enable wake listening and select Memento under **Settings → Choose Android assistant**. Cross-app and lock-screen wake are experimental. Unlock the phone to access the camera and memories. See the [Android build guide](android/README.md).
+
+See how wake-to-camera time is measured in the [wake benchmark](docs/wake-benchmark.md).
 
 Install JDK 17 and Android SDK Platform 34, then build from a checkout. The package targets ARM64 Android devices running Android 8.0 or newer.
 
@@ -48,7 +52,7 @@ If an earlier Android installation has WebView records, the native app offers a 
 
 ## Download website
 
-The site presents Memento on one responsive page. The two actions open this repository and download a signed Android preview from GitHub Releases. Use the release link at the top of this README for 2.0.4. The page does not access the camera, microphone, or browser memory library.
+The site presents Memento on one responsive page. The two actions open this repository and download a signed Android preview from GitHub Releases. The page does not access the camera, microphone, or browser memory library.
 
 Use Node.js 20 or newer to run it locally.
 
