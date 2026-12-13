@@ -1,6 +1,7 @@
 package com.memento.local;
 
 import android.Manifest;
+import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -57,19 +58,69 @@ public final class NativeCameraController {
     private final Listener listener;
 
     private TextureView textureView;
-    private HandlerThread bgThread;
-    private Handler bgHandler;
-    private CameraDevice cameraDevice;
-    private CameraCaptureSession captureSession;
-    private ImageReader imageReader;
-    private Size previewSize = new Size(1280, 720);
-    private int sensorOrientation = 90;
-    private volatile boolean started;
+    private volatile Preview preview;
     private volatile long previewGeneration;
-    private volatile long firstCaptureTimestamp;
+    private int retiringPreviews;
     private long lastTextureTimestamp;
     private long lastPreviewFrameElapsedMs = -1L;
-    private boolean capturingStill;
+
+    // Each preview owns its camera objects and callback handler until the device closes.
+    private final class Preview {
+        final HandlerThread thread = new HandlerThread("memento-camera2");
+        final Handler handler;
+        volatile CameraDevice device;
+        CameraCaptureSession session;
+        ImageReader imageReader;
+        SurfaceTexture texture;
+        Surface surface;
+        Size size = new Size(1280, 720);
+        int orientation = 90;
+        volatile long firstCaptureTimestamp;
+        boolean awaitingDeviceClose;
+        boolean cleanupComplete;
+        boolean openScheduled;
+        boolean capturingStill;
+
+        Preview() {
+            thread.start();
+            handler = new Handler(thread.getLooper());
+        }
+
+        boolean isCurrent() {
+            return preview == this;
+        }
+
+        void close() {
+            if (session != null) {
+                session.close();
+                session = null;
+            }
+            if (device != null) {
+                device.close();
+                device = null;
+            }
+            if (imageReader != null) {
+                imageReader.close();
+                imageReader = null;
+            }
+            if (surface != null) {
+                surface.release();
+                surface = null;
+            }
+            // A stop can run while openCamera is still awaiting an Android callback.
+            // Keep its handler alive so a late onOpened can close that device.
+            cleanupComplete = true;
+            if (!awaitingDeviceClose) finishClosing();
+        }
+
+        void finishClosing() {
+            thread.quitSafely();
+            mainHandler.post(() -> {
+                retiringPreviews--;
+                scheduleOpen();
+            });
+        }
+    }
 
     public NativeCameraController(Context context, PhotoStore photoStore, Listener listener) {
         this.appContext = context.getApplicationContext();
@@ -78,46 +129,47 @@ public final class NativeCameraController {
     }
 
     public boolean isActive() {
-        return started && cameraDevice != null;
+        Preview current = preview;
+        return current != null && current.device != null;
     }
 
     public void start(TextureView view) {
-        this.textureView = view;
-        if (appContext.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+        if (!hasCameraPermission()) {
             listener.onCameraError("Camera permission was not granted. Voice and typing still work.");
             return;
         }
-        if (started) return;
-        started = true;
-        long generation = ++previewGeneration;
-        firstCaptureTimestamp = 0L;
+        if (preview != null) return;
+        textureView = view;
+        Preview current = new Preview();
+        preview = current;
+        ++previewGeneration;
         lastTextureTimestamp = 0L;
         lastPreviewFrameElapsedMs = -1L;
-        startBackgroundThread();
+        scheduleOpen();
 
         view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-                if (started && previewGeneration == generation) openCamera(width, height);
+                attachSurface(current, surface);
             }
 
             @Override
             public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
-                configureTransform(width, height);
+                if (current.isCurrent()) configureTransform(current, width, height);
             }
 
             @Override
             public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
-                if (previewGeneration == generation) stop();
+                if (current.isCurrent()) stop();
                 return true;
             }
 
             @Override
             public void onSurfaceTextureUpdated(SurfaceTexture surface) {
-                long firstTimestamp = firstCaptureTimestamp;
+                long firstTimestamp = current.firstCaptureTimestamp;
                 long timestamp = surface.getTimestamp();
-                if (started && previewGeneration == generation && firstTimestamp > 0L
-                        && timestamp >= firstTimestamp && timestamp > lastTextureTimestamp) {
+                if (current.isCurrent() && firstTimestamp > 0L && timestamp >= firstTimestamp
+                        && timestamp > lastTextureTimestamp) {
                     boolean firstFrame = lastPreviewFrameElapsedMs < 0L;
                     lastTextureTimestamp = timestamp;
                     lastPreviewFrameElapsedMs = SystemClock.elapsedRealtime();
@@ -125,7 +177,16 @@ public final class NativeCameraController {
                 }
             }
         });
-        if (view.isAvailable()) openCamera(view.getWidth(), view.getHeight());
+        if (view.isAvailable()) attachSurface(current, view.getSurfaceTexture());
+    }
+
+    private void attachSurface(Preview current, SurfaceTexture texture) {
+        if (texture == null || !current.isCurrent()) return;
+        current.handler.post(() -> {
+            if (!current.isCurrent()) return;
+            current.texture = texture;
+            createPreviewSession(current);
+        });
     }
 
     public long getPreviewGeneration() {
@@ -133,198 +194,219 @@ public final class NativeCameraController {
     }
 
     public boolean hasFreshPreviewFrame() {
-        return started && firstCaptureTimestamp > 0L && lastPreviewFrameElapsedMs >= 0L
+        Preview current = preview;
+        return current != null && current.firstCaptureTimestamp > 0L && lastPreviewFrameElapsedMs >= 0L
                 && SystemClock.elapsedRealtime() - lastPreviewFrameElapsedMs <= 700L;
     }
 
     public void captureStill() {
-        if (!started || cameraDevice == null || captureSession == null || imageReader == null || capturingStill) {
-            return;
-        }
-        capturingStill = true;
-        try {
-            CaptureRequest.Builder req = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
-            req.addTarget(imageReader.getSurface());
-            req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-            req.set(CaptureRequest.JPEG_ORIENTATION, sensorOrientation);
-            captureSession.capture(req.build(), null, bgHandler);
-        } catch (CameraAccessException | IllegalStateException failed) {
-            capturingStill = false;
-            mainHandler.post(() -> listener.onCameraError("Could not capture photo. Try again or continue without a photo."));
-        }
-    }
-
-    public void stop() {
-        started = false;
-        long stoppedGeneration = ++previewGeneration;
-        firstCaptureTimestamp = 0L;
-        capturingStill = false;
-        if (captureSession != null) {
+        Preview current = preview;
+        if (current == null) return;
+        current.handler.post(() -> {
+            if (!current.isCurrent() || !hasCameraPermission() || current.device == null
+                    || current.session == null || current.imageReader == null || current.capturingStill) return;
+            current.capturingStill = true;
             try {
-                captureSession.close();
-            } catch (RuntimeException ignored) {
-                // Already closed.
+                CaptureRequest.Builder req = current.device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+                req.addTarget(current.imageReader.getSurface());
+                req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                req.set(CaptureRequest.JPEG_ORIENTATION, current.orientation);
+                current.session.capture(req.build(), null, current.handler);
+            } catch (CameraAccessException | IllegalStateException failed) {
+                current.capturingStill = false;
+                reportPhotoError(current, "Could not capture photo. Try again or continue without a photo.");
             }
-            captureSession = null;
-        }
-        if (cameraDevice != null) {
-            try {
-                cameraDevice.close();
-            } catch (RuntimeException ignored) {
-                // Already closed.
-            }
-            cameraDevice = null;
-        }
-        if (imageReader != null) {
-            try {
-                imageReader.close();
-            } catch (RuntimeException ignored) {
-                // Already closed.
-            }
-            imageReader = null;
-        }
-        stopBackgroundThread();
-        mainHandler.post(() -> {
-            if (!started && previewGeneration == stoppedGeneration) listener.onCameraStopped();
         });
     }
 
-    private void openCamera(int viewWidth, int viewHeight) {
-        long generation = previewGeneration;
+    public void stop() {
+        Preview current = preview;
+        preview = null;
+        long stoppedGeneration = ++previewGeneration;
+        if (current != null) {
+            retiringPreviews++;
+            current.handler.post(current::close);
+        }
+        mainHandler.post(() -> {
+            if (preview == null && previewGeneration == stoppedGeneration) listener.onCameraStopped();
+        });
+    }
+
+    private void scheduleOpen() {
+        Preview current = preview;
+        if (current != null && retiringPreviews == 0 && !current.openScheduled) {
+            current.openScheduled = true;
+            current.handler.post(() -> openCamera(current));
+        }
+    }
+
+    private boolean hasCameraPermission() {
+        return appContext.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean canOpenCamera(Preview current) {
+        if (!current.isCurrent() || !hasCameraPermission()) return false;
+        KeyguardManager keyguard = appContext.getSystemService(KeyguardManager.class);
+        return keyguard == null || !keyguard.isKeyguardLocked();
+    }
+
+    private void failPreview(Preview current, String message) {
+        mainHandler.post(() -> {
+            if (!current.isCurrent()) return;
+            stop();
+            if (message != null) listener.onCameraError(message);
+        });
+    }
+
+    private void openCamera(Preview current) {
+        if (!canOpenCamera(current)) {
+            failPreview(current, null);
+            return;
+        }
         CameraManager manager = appContext.getSystemService(CameraManager.class);
         if (manager == null) {
-            stop();
-            mainHandler.post(() -> listener.onCameraError("Camera service unavailable on this device."));
+            failPreview(current, "Camera service unavailable on this device.");
             return;
         }
 
         try {
-            String cameraId = selectBackCamera(manager);
-            if (cameraId == null) {
-                stop();
-                mainHandler.post(() -> listener.onCameraError("No camera found. Voice and typing still work."));
+            String cameraId = null;
+            CameraCharacteristics chars = null;
+            for (String id : manager.getCameraIdList()) {
+                CameraCharacteristics candidate = manager.getCameraCharacteristics(id);
+                Integer facing = candidate.get(CameraCharacteristics.LENS_FACING);
+                boolean back = facing != null && facing == CameraCharacteristics.LENS_FACING_BACK;
+                if (cameraId == null || back) {
+                    cameraId = id;
+                    chars = candidate;
+                }
+                if (back) break;
+            }
+            if (chars == null) {
+                failPreview(current, "No camera found. Voice and typing still work.");
                 return;
             }
-            CameraCharacteristics chars = manager.getCameraCharacteristics(cameraId);
-            Integer orientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
-            sensorOrientation = orientation == null ? 90 : orientation;
 
+            Integer orientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
+            current.orientation = orientation == null ? 90 : orientation;
             StreamConfigurationMap map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             if (map != null) {
-                Size[] previewSizes = map.getOutputSizes(SurfaceTexture.class);
-                previewSize = chooseBestSize(previewSizes, 1280, 960);
-                Size[] jpegSizes = map.getOutputSizes(ImageFormat.JPEG);
-                Size stillSize = chooseBestSize(jpegSizes, 1280, 960);
-                imageReader = ImageReader.newInstance(stillSize.getWidth(), stillSize.getHeight(), ImageFormat.JPEG, 2);
-                imageReader.setOnImageAvailableListener(this::handleCapturedImage, bgHandler);
+                current.size = chooseBestSize(map.getOutputSizes(SurfaceTexture.class), 1280, 960);
+                Size stillSize = chooseBestSize(map.getOutputSizes(ImageFormat.JPEG), 1280, 960);
+                current.imageReader = ImageReader.newInstance(
+                        stillSize.getWidth(), stillSize.getHeight(), ImageFormat.JPEG, 2);
+                current.imageReader.setOnImageAvailableListener(
+                        reader -> handleCapturedImage(current, reader), current.handler);
             }
 
-            mainHandler.post(() -> configureTransform(viewWidth, viewHeight));
-
-            if (appContext.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                stop();
+            if (!canOpenCamera(current)) {
+                failPreview(current, null);
                 return;
             }
             manager.openCamera(cameraId, new CameraDevice.StateCallback() {
                 @Override
                 public void onOpened(CameraDevice camera) {
-                    if (!started || previewGeneration != generation) {
+                    if (!canOpenCamera(current)) {
                         camera.close();
+                        failPreview(current, null);
                         return;
                     }
-                    cameraDevice = camera;
-                    createPreviewSession(generation);
+                    current.device = camera;
+                    createPreviewSession(current);
                 }
 
                 @Override
                 public void onDisconnected(CameraDevice camera) {
                     camera.close();
-                    if (previewGeneration != generation) return;
-                    cameraDevice = null;
-                    stop();
+                    failPreview(current, "Camera disconnected. Voice and typing still work.");
                 }
 
                 @Override
                 public void onError(CameraDevice camera, int error) {
                     camera.close();
-                    if (previewGeneration != generation) return;
-                    cameraDevice = null;
-                    stop();
-                    mainHandler.post(() -> listener.onCameraError("Camera disconnected. Voice and typing still work."));
+                    failPreview(current, "Camera disconnected. Voice and typing still work.");
                 }
-            }, bgHandler);
+
+                @Override
+                public void onClosed(CameraDevice camera) {
+                    current.awaitingDeviceClose = false;
+                    if (current.cleanupComplete) current.finishClosing();
+                }
+            }, current.handler);
+            // Camera callbacks run on the same handler, after this task.
+            current.awaitingDeviceClose = true;
         } catch (CameraAccessException | RuntimeException failed) {
-            stop();
-            mainHandler.post(() -> listener.onCameraError("Camera could not open. Voice and typing still work."));
+            failPreview(current, "Camera could not open. Voice and typing still work.");
         }
     }
 
-    private void createPreviewSession(long generation) {
-        if (cameraDevice == null || textureView == null || !textureView.isAvailable()) return;
+    private void createPreviewSession(Preview current) {
+        if (current.device == null || current.texture == null || current.surface != null) return;
+        if (!canOpenCamera(current)) {
+            failPreview(current, null);
+            return;
+        }
+        mainHandler.post(() -> {
+            if (current.isCurrent()) configureTransform(current, textureView.getWidth(), textureView.getHeight());
+        });
         try {
-            SurfaceTexture st = textureView.getSurfaceTexture();
-            if (st == null) return;
-            st.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
-            Surface previewSurface = new Surface(st);
+            current.texture.setDefaultBufferSize(current.size.getWidth(), current.size.getHeight());
+            current.surface = new Surface(current.texture);
 
-            CaptureRequest.Builder previewRequest = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            previewRequest.addTarget(previewSurface);
-            previewRequest.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            CaptureRequest.Builder request = current.device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+            request.addTarget(current.surface);
+            request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
 
-            java.util.List<Surface> targets = imageReader == null
-                    ? Arrays.asList(previewSurface)
-                    : Arrays.asList(previewSurface, imageReader.getSurface());
+            java.util.List<Surface> targets = current.imageReader == null
+                    ? Arrays.asList(current.surface)
+                    : Arrays.asList(current.surface, current.imageReader.getSurface());
 
             //noinspection deprecation
-            cameraDevice.createCaptureSession(targets, new CameraCaptureSession.StateCallback() {
+            current.device.createCaptureSession(targets, new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(CameraCaptureSession session) {
-                    if (!started || previewGeneration != generation || cameraDevice == null) {
+                    if (!canOpenCamera(current)) {
                         session.close();
+                        failPreview(current, null);
                         return;
                     }
-                    captureSession = session;
+                    current.session = session;
                     try {
-                        session.setRepeatingRequest(previewRequest.build(), new CameraCaptureSession.CaptureCallback() {
+                        session.setRepeatingRequest(request.build(), new CameraCaptureSession.CaptureCallback() {
                             @Override
                             public void onCaptureStarted(CameraCaptureSession source, CaptureRequest request,
                                     long timestamp, long frameNumber) {
-                                if (started && previewGeneration == generation && firstCaptureTimestamp == 0L) {
-                                    firstCaptureTimestamp = timestamp;
+                                if (current.isCurrent() && current.firstCaptureTimestamp == 0L) {
+                                    current.firstCaptureTimestamp = timestamp;
                                 }
                             }
-                        }, bgHandler);
+                        }, current.handler);
                         mainHandler.post(() -> {
-                            if (started && previewGeneration == generation) listener.onCameraReady();
+                            if (current.isCurrent()) listener.onCameraReady();
                         });
                     } catch (CameraAccessException | IllegalStateException failed) {
-                        stop();
-                        mainHandler.post(() -> listener.onCameraError("Camera preview failed."));
+                        failPreview(current, "Camera preview failed.");
                     }
                 }
 
                 @Override
                 public void onConfigureFailed(CameraCaptureSession session) {
-                    if (previewGeneration != generation) {
-                        session.close();
-                        return;
-                    }
-                    stop();
-                    mainHandler.post(() -> listener.onCameraError("Camera preview could not be configured."));
+                    session.close();
+                    failPreview(current, "Camera preview could not be configured.");
                 }
-            }, bgHandler);
-        } catch (CameraAccessException | IllegalStateException failed) {
-            stop();
-            mainHandler.post(() -> listener.onCameraError("Camera preview could not start."));
+            }, current.handler);
+        } catch (CameraAccessException | RuntimeException failed) {
+            failPreview(current, "Camera preview could not start.");
         }
     }
 
-    private void handleCapturedImage(ImageReader reader) {
+    private void handleCapturedImage(Preview current, ImageReader reader) {
         Image image = null;
         try {
+            if (!current.isCurrent() || !hasCameraPermission()) return;
             image = reader.acquireLatestImage();
             if (image == null) {
-                capturingStill = false;
+                current.capturingStill = false;
                 return;
             }
             ByteBuffer buffer = image.getPlanes()[0].getBuffer();
@@ -332,33 +414,43 @@ public final class NativeCameraController {
             buffer.get(jpegBytes);
             Bitmap decoded = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.length);
             if (decoded == null) {
-                capturingStill = false;
-                mainHandler.post(() -> listener.onCameraError("Captured photo could not be decoded."));
+                current.capturingStill = false;
+                reportPhotoError(current, "Captured photo could not be decoded.");
                 return;
             }
             MemoryModels.PhotoContext saved = photoStore.saveCapturedBitmap(decoded, 0, Instant.now().toString());
             decoded.recycle();
-            capturingStill = false;
+            current.capturingStill = false;
             mainHandler.post(() -> {
+                if (!current.isCurrent() || !hasCameraPermission()) {
+                    if (saved != null) photoStore.deleteQuietly(saved.fileName);
+                    return;
+                }
                 // Stop live camera once still is taken for review; retake reopens cleanly.
                 stop();
                 listener.onStillCaptured(saved);
             });
         } catch (Exception failed) {
-            capturingStill = false;
-            mainHandler.post(() -> listener.onCameraError("Could not process captured still: " + failed.getMessage()));
+            current.capturingStill = false;
+            reportPhotoError(current, "Could not process captured still: " + failed.getMessage());
         } finally {
             if (image != null) image.close();
         }
     }
 
-    private void configureTransform(int viewWidth, int viewHeight) {
+    private void reportPhotoError(Preview current, String message) {
+        mainHandler.post(() -> {
+            if (current.isCurrent()) listener.onCameraError(message);
+        });
+    }
+
+    private void configureTransform(Preview current, int viewWidth, int viewHeight) {
         if (textureView == null || viewWidth <= 0 || viewHeight <= 0) return;
         Matrix matrix = new Matrix();
         float viewRatio = (float) viewWidth / (float) viewHeight;
-        // Portrait sensor dimensions swapped relative to landscape previewSize.
-        float bufW = (sensorOrientation == 90 || sensorOrientation == 270) ? previewSize.getHeight() : previewSize.getWidth();
-        float bufH = (sensorOrientation == 90 || sensorOrientation == 270) ? previewSize.getWidth() : previewSize.getHeight();
+        // Portrait sensor dimensions swapped relative to landscape current.size.
+        float bufW = (current.orientation == 90 || current.orientation == 270) ? current.size.getHeight() : current.size.getWidth();
+        float bufH = (current.orientation == 90 || current.orientation == 270) ? current.size.getWidth() : current.size.getHeight();
         float bufRatio = bufW / bufH;
         float scaleX = 1f;
         float scaleY = 1f;
@@ -369,19 +461,6 @@ public final class NativeCameraController {
         }
         matrix.setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f);
         textureView.setTransform(matrix);
-    }
-
-    private static String selectBackCamera(CameraManager manager) throws CameraAccessException {
-        String fallback = null;
-        for (String id : manager.getCameraIdList()) {
-            CameraCharacteristics chars = manager.getCameraCharacteristics(id);
-            Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
-            if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
-                return id;
-            }
-            if (fallback == null) fallback = id;
-        }
-        return fallback;
     }
 
     private static Size chooseBestSize(Size[] sizes, int maxW, int maxH) {
@@ -400,22 +479,4 @@ public final class NativeCameraController {
         return best;
     }
 
-    private void startBackgroundThread() {
-        bgThread = new HandlerThread("memento-camera2");
-        bgThread.start();
-        bgHandler = new Handler(bgThread.getLooper());
-    }
-
-    private void stopBackgroundThread() {
-        if (bgThread != null) {
-            bgThread.quitSafely();
-            try {
-                bgThread.join(500);
-            } catch (InterruptedException ignored) {
-                Thread.currentThread().interrupt();
-            }
-            bgThread = null;
-            bgHandler = null;
-        }
-    }
 }

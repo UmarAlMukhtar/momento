@@ -83,7 +83,8 @@ public final class MementoWakeService extends Service {
     private static final int MAX_UTTERANCE_SAMPLES = SAMPLE_RATE * 8; // 8 s hard RAM cap (256 KiB)
     private static final int MIN_TRAILING_COMMAND_SAMPLES = SAMPLE_RATE / 4; // 250 ms
     private static final int TRAILING_SILENCE_FRAMES = 1000 / FRAME_MS;
-    private static final int EARLY_WAKE_QUIET_FRAMES = 100 / FRAME_MS;
+    // A complete quiet block prevents verification from opening the viewfinder mid-phrase.
+    private static final int EARLY_WAKE_QUIET_FRAMES = 1; // 50 ms
     private static final int EARLY_WAKE_MAX_PREFIX_SAMPLES = SAMPLE_RATE * 4;
     private static final long EARLY_WAKE_EXPIRY_MS = 10_000L;
     private static final double VAD_RMS_THRESHOLD = 320.0;
